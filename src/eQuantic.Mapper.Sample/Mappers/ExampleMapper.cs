@@ -6,4 +6,5 @@ namespace eQuantic.Mapper.Sample.Mappers;
 [Mapper(typeof(ExampleA), typeof(ExampleB))]
 public partial class ExampleMapper : IMapper
 {
+    
 }
