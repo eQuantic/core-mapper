@@ -373,6 +373,35 @@ public partial class CustomConstructorMapper : IMapper
 }
 ```
 
+### Internal, Nested and Generic Mappers
+
+The generator writes one more part of the class you declare, so a mapper can be `internal` or `sealed`, be nested in another type, and have type parameters. The types around a nested mapper must be `partial` too:
+
+```csharp
+public static partial class UserEndpoints
+{
+    [Mapper(typeof(UserSource), typeof(UserDestination))]
+    private sealed partial class UserMapper : IMapper
+    {
+    }
+}
+
+[Mapper(typeof(UserSource), typeof(UserDestination))]
+internal partial class AuditedUserMapper<TAudit> : IMapper where TAudit : IAudit, new()
+{
+    partial void AfterConstructor() => OnAfterMap += (sender, args) => new TAudit().Record(args.Destination);
+}
+```
+
+`AddMappers()` registers a mapper whatever its accessibility, nested or not. It leaves out the generic ones, and those nested in a generic type, because only you know their type arguments:
+
+```csharp
+builder.Services.AddMappers();
+builder.Services.AddTransient<IMapper<UserSource, UserDestination>, AuditedUserMapper<DatabaseAudit>>();
+```
+
+A mapper cannot be a `file` class: the generated part is in another file.
+
 ### Conditional Mapping
 
 The `MapWhenAttribute` maps a property only when a condition is met. Otherwise the destination keeps the value it has:
