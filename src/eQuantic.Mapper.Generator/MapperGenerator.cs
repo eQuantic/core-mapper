@@ -70,11 +70,18 @@ public sealed class MapperGenerator : ISourceGenerator
     /// <param name="fileNames">The names of the files generated so far, which the new one is added to.</param>
     private static string GetFileName(INamedTypeSymbol mapperClass, HashSet<string> fileNames)
     {
+        // The number of type parameters tells M<T> from M
+        var name = string.Join(".", mapperClass.ContainingTypes().Append(mapperClass)
+            .Select(o => o.Arity == 0 ? o.Name : $"{o.Name}`{o.Arity}"));
         var mapperNamespace = mapperClass.FullNamespace();
-        var name = string.IsNullOrEmpty(mapperNamespace) ? mapperClass.Name : $"{mapperNamespace}.{mapperClass.Name}";
+        if (!string.IsNullOrEmpty(mapperNamespace))
+        {
+            name = $"{mapperNamespace}.{name}";
+        }
+
         var fileName = $"{name}.g.cs";
 
-        // The namespace is not always enough, e.g. for two names that differ only by case
+        // The full name is not always enough, e.g. for two names that differ only by case
         for (var number = 2; !fileNames.Add(fileName); number++)
         {
             fileName = $"{name}.{number}.g.cs";
