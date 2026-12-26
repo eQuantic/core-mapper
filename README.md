@@ -3,24 +3,24 @@
 [![NuGet Version](https://img.shields.io/nuget/v/eQuantic.Mapper.svg)](https://www.nuget.org/packages/eQuantic.Mapper/)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/eQuantic.Mapper.svg)](https://www.nuget.org/packages/eQuantic.Mapper/)
 [![License](https://img.shields.io/github/license/eQuantic/core-mapper.svg)](https://github.com/eQuantic/core-mapper/blob/master/LICENSE)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/eQuantic/core-mapper/build.yml?branch=master)](https://github.com/eQuantic/core-mapper/actions)
-[![codecov](https://codecov.io/gh/eQuantic/core-mapper/branch/master/graph/badge.svg)](https://codecov.io/gh/eQuantic/core-mapper)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/eQuantic/core-mapper/dotnetcore.yml?branch=master)](https://github.com/eQuantic/core-mapper/actions)
 
-> **High-performance object mapping library for .NET with source generation and advanced aggregation features.**
+> **Object mapping library for .NET with source generation and property aggregation.**
 
-The **eQuantic Mapper** is a powerful, compile-time object mapping library that eliminates reflection overhead by generating mapping code at build time. It supports complex property mappings, aggregations, and custom transformations with excellent performance characteristics.
+The **eQuantic Mapper** is an object mapping library that writes the mapping code at build time, so mapping an object uses no reflection. It supports complex property mappings, aggregations, and custom transformations.
 
 ## 🚀 Features
 
-- ✨ **Zero Reflection** - All mappings are generated at compile time
-- 🔄 **Source Generation** - Uses Roslyn analyzers for code generation
+- ✨ **No Reflection While Mapping** - The mapping code is generated at compile time
+- 🔄 **Source Generation** - Uses a Roslyn source generator
 - 📊 **Property Aggregation** - Combine multiple source properties into single destination properties
 - 🔁 **Bidirectional Mapping** - Support for forward, reverse, and bidirectional mappings
 - 🎯 **Conditional Mapping** - MapWhen attribute for condition-based property mapping
-- ✅ **Type Safety** - Full compile-time type checking
+- 🧊 **Immutable Destinations** - Positional records, and `init` and `required` members
+- ✅ **Type Safety** - The generated code is compiled with yours, and what cannot be mapped is a [compiler warning](#compiler-diagnostics)
 - 🔧 **Customizable** - Easy to extend and customize mapping behavior
 - 📝 **Rich Attributes** - Declarative mapping configuration
-- ⚡ **High Performance** - Minimal allocation and maximum speed
+- ⚡ **Plain Code** - The generated mapper reads like one written by hand
 - 🧩 **Dependency Injection** - Built-in DI container support
 
 ## 📦 Installation
@@ -49,6 +49,10 @@ Install-Package eQuantic.Mapper.Generator
 ### Basic Usage
 
 ```csharp
+using eQuantic.Mapper;
+using eQuantic.Mapper.Attributes;
+using eQuantic.Mapper.Enums;
+
 // Source model
 public class UserSource
 {
@@ -80,6 +84,8 @@ public partial class UserMapper : IMapper
 }
 ```
 
+The other examples leave out the `using` lines. A property is mapped when it has a public getter and setter on the source and is not marked with `[NotMapped]`.
+
 ### Dependency Injection Setup
 
 ```csharp
@@ -92,7 +98,7 @@ var app = builder.Build();
 
 app.MapGet("/users/{id}", async (int id, IMapperFactory mapperFactory) =>
 {
-    var mapper = mapperFactory.GetMapper<UserSource, UserDestination>()!;
+    var mapper = mapperFactory.GetMapper<UserSource, UserDestination>();
     var user = await GetUserAsync(id); // Your data access logic
     return mapper.Map(user);
 });
@@ -100,21 +106,23 @@ app.MapGet("/users/{id}", async (int id, IMapperFactory mapperFactory) =>
 app.Run();
 ```
 
+`AddMappers()` looks for mappers in every loaded assembly, once, at startup. To look only where they are, name the assembly: `AddMappers(options => options.FromAssembly(typeof(UserMapper).Assembly))`.
+
+A mapper is registered under each `IMapper<TSource, TDestination>` it implements, so it can also be injected directly. One with a context is registered only as `IMapper<TSource, TDestination, TContext>`. Asking the factory for a mapper that is not registered throws `MapperNotFoundException`.
+
 ### Dynamic Mapping (Non-Generic)
 
-If you need to resolve mappers at runtime where types are not known at compile time, you can use the non-generic methods and extensions:
+If the types are only known at runtime, resolve the mapper from `Type` instances and call it with the `InvokeMap` and `InvokeMapAsync` extensions. They find the method of the mapper by reflection:
 
 ```csharp
-// Get mapper using Type instances
-var source = new UserSource { ... };
-var mapper = mapperFactory.GetAnyMapper(source.GetType(), typeof(UserDestination));
+object source = new UserSource { FirstName = "John", LastName = "Doe" };
 
-// Map using object (extension method)
-var result = mapper.Map((object)source);
+var mapper = mapperFactory.GetMapper(source.GetType(), typeof(UserDestination));
+object? result = mapper.InvokeMap(source);
 
 // Or async
 var asyncMapper = mapperFactory.GetAsyncMapper(source.GetType(), typeof(UserDestination));
-var asyncResult = await asyncMapper.MapAsync((object)source);
+object? asyncResult = await asyncMapper.InvokeMapAsync(source);
 ```
 
 ## 🔧 Advanced Features
@@ -218,7 +226,7 @@ public partial class AsyncUserMapper : IAsyncMapper
 }
 
 // Usage
-var mapper = mapperFactory.GetAsyncMapper<UserSource, UserDestination>()!;
+var mapper = mapperFactory.GetAsyncMapper<UserSource, UserDestination>();
 var result = await mapper.MapAsync(source, cancellationToken);
 ```
 
@@ -232,19 +240,24 @@ public class MappingContext
 }
 
 [Mapper(typeof(UserSource), typeof(UserDestination), typeof(MappingContext))]
-public partial class ContextUserMapper : IMapper<UserSource, UserDestination, MappingContext>
+public partial class ContextUserMapper : IMapper
 {
     partial void AfterConstructor()
     {
         OnAfterMap += (sender, args) =>
         {
-            if (!Context?.IncludeSensitiveData == true)
+            if (Context?.IncludeSensitiveData != true && args.Destination != null)
             {
-                args.Destination.Salary = 0;
+                args.Destination.TotalIncome = 0;
             }
         };
     }
 }
+
+// Usage
+var context = new MappingContext { TenantId = "acme" };
+var mapper = mapperFactory.GetMapper<UserSource, UserDestination, MappingContext>(context);
+var result = mapper.Map(source);
 ```
 
 ### Custom Mapping Logic
@@ -258,15 +271,15 @@ public partial class CustomUserMapper : IMapper
         OnBeforeMap += (sender, args) =>
         {
             // Pre-processing logic
-            Console.WriteLine($"Mapping user: {args.Source.FirstName}");
+            Console.WriteLine($"Mapping user: {args.Source?.FirstName}");
         };
 
         OnAfterMap += (sender, args) =>
         {
             // Post-processing logic
-            if (args.Destination.Age < 18)
+            if (args.Destination is { Age: < 18 } user)
             {
-                args.Destination.FullName = $"Minor: {args.Destination.FullName}";
+                user.FullName = $"Minor: {user.FullName}";
             }
         };
     }
@@ -275,7 +288,7 @@ public partial class CustomUserMapper : IMapper
 
 ### Bidirectional Mapping
 
-The library now supports bidirectional mapping through the `MapperDirection` enum, allowing you to generate mappers that work in both directions with a single class:
+The `MapperDirection` of a mapper says which way it maps. A single class can map both ways:
 
 ```csharp
 // Forward mapping only (default)
@@ -302,14 +315,11 @@ public partial class BidirectionalUserMapper : IMapper
 // Usage with dependency injection
 var mapperFactory = serviceProvider.GetRequiredService<IMapperFactory>();
 
-// For bidirectional mapper
-var biMapper = mapperFactory.GetMapper<BidirectionalUserMapper>();
-
 // Forward mapping
-var destination = biMapper.Map(userSource);
+var destination = mapperFactory.GetMapper<UserSource, UserDestination>().Map(userSource);
 
-// Reverse mapping (same instance)
-var source = biMapper.Map(userDestination);
+// Reverse mapping
+var source = mapperFactory.GetMapper<UserDestination, UserSource>().Map(userDestination);
 ```
 
 #### Direction Options
@@ -323,12 +333,12 @@ var source = biMapper.Map(userDestination);
 #### Bidirectional with Context
 
 ```csharp
-[Mapper(typeof(UserSource), typeof(UserDestination), typeof(MappingContext), MapperDirection.Bidirectional)]
+[Mapper(typeof(UserSource), typeof(UserDestination), typeof(MappingContext), Direction = MapperDirection.Bidirectional)]
 public partial class BidirectionalContextMapper : IMapper
 {
     partial void AfterConstructor()
     {
-        // Events are available for both directions
+        // A bidirectional mapper has its own events for each direction
         OnBeforeForwardMap += (sender, args) =>
         {
             // Logic for forward mapping
@@ -357,7 +367,7 @@ public partial class CustomConstructorMapper : IMapper
 
         OnAfterMap += (sender, args) =>
         {
-            _logger.LogInformation("Mapped user: {FullName}", args.Destination.FullName);
+            _logger.LogInformation("Mapped user: {FullName}", args.Destination?.FullName);
         };
     }
 }
@@ -365,7 +375,7 @@ public partial class CustomConstructorMapper : IMapper
 
 ### Conditional Mapping
 
-The `MapWhenAttribute` allows properties to be mapped only when certain conditions are met, providing powerful conditional logic for data mapping scenarios:
+The `MapWhenAttribute` maps a property only when a condition is met. Otherwise the destination keeps the value it has:
 
 #### Basic Conditional Mapping
 
@@ -375,6 +385,7 @@ public class UserSource
     public string FirstName { get; set; } = string.Empty;
     public string LastName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
+    public string PhoneNumber { get; set; } = string.Empty;
     public decimal Salary { get; set; }
     public int Age { get; set; }
     public bool IsEmailVisible { get; set; }
@@ -406,7 +417,7 @@ public class UserDestination
 
 #### Context-Aware Conditional Mapping
 
-For more complex conditional logic, use context-aware mapping with expressions:
+An expression can also read the `Context` of the mapper:
 
 ```csharp
 public class UserContext
@@ -446,7 +457,7 @@ public partial class ConditionalUserMapper : IMapper
             // Example: Log when sensitive data is being accessed
             if (Context?.IncludeSensitiveData == true)
             {
-                Console.WriteLine($"Sensitive data access for user: {args.Source.Email}");
+                Console.WriteLine($"Sensitive data access for user: {args.Source?.Email}");
             }
         };
     }
@@ -455,22 +466,78 @@ public partial class ConditionalUserMapper : IMapper
 
 #### Conditional Mapping Options
 
-| Condition Type         | Syntax                                          | Example                                             | Description                               |
-| ---------------------- | ----------------------------------------------- | --------------------------------------------------- | ----------------------------------------- |
-| **Property Name**      | `[MapWhen("PropertyName")]`                     | `[MapWhen("IsActive")]`                             | Maps when boolean property is true        |
-| **Expression**         | `[MapWhen("expression", true)]`                 | `[MapWhen("source.Age >= 18", true)]`               | Maps when C# expression evaluates to true |
-| **Context Expression** | `[MapWhen("Context?.Property == value", true)]` | `[MapWhen("Context?.UserRole == \"Admin\"", true)]` | Maps based on context conditions          |
+| Condition              | Example                                             | The property is mapped when                                                             |
+| ---------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **Property name**      | `[MapWhen("IsActive")]`                             | The `bool` is true. For a `string`: it is not empty. For any other type: it is not null |
+| **Expression**         | `[MapWhen("source.Age >= 18", true)]`               | The C# expression is true. `source` is the object being mapped                          |
+| **Context expression** | `[MapWhen("Context?.UserRole == \"Admin\"", true)]` | The C# expression is true. The mapper must have a context type                          |
 
-**Key Features:**
+The expression is copied into the generated mapper and runs each time an object is mapped. One that is not valid C# is a compilation error.
 
-- **Smart Context Detection**: Context references are only generated for mappers that have a context type
-- **Compile-Time Safety**: Invalid expressions result in compilation errors
-- **Zero Runtime Cost**: All conditions are evaluated at compile time where possible
-- **Complex Expressions**: Support for property access, comparisons, and logical operators
+> ⚠️ A condition that cannot be used is dropped, and **the property is then always mapped**. This happens to a property name the source does not have, and to a `Context` expression on a mapper declared without a context type. Don't let `[MapWhen]` alone guard sensitive data on a destination that more than one mapper fills.
+
+### Immutable Destinations
+
+A destination can be a positional record, or have `init` or `required` members. The generated mapper hands their values over while it creates the object:
+
+```csharp
+public class OrderSource
+{
+    public int Id { get; set; }
+    public string Customer { get; set; } = string.Empty;
+    public List<string> Tags { get; set; } = [];
+    public string? Note { get; set; }
+}
+
+public record OrderSummary(int Id, string Customer, IReadOnlyList<string> Tags)
+{
+    public string? Note { get; init; }
+}
+
+[Mapper(typeof(OrderSource), typeof(OrderSummary))]
+public partial class OrderSummaryMapper : IMapper
+{
+}
+```
+
+- A public parameterless constructor is used when there is one. Otherwise it is the constructor whose parameters the source can fill, matched by name.
+- These values are set when the object is created, before `OnBeforeMap` runs.
+- `Map(source, destination)` cannot change them on an existing object. For a record with such members it returns an updated copy and leaves `destination` as it was, so use what it returns. For a class they keep their values, and the other members are updated.
+
+### Supported Conversions
+
+| From                                 | To                                                            | How                                                                            |
+| ------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| A value or a `string`                | The same type, nullable or not                                | Assigned. A null becomes the default value where the destination takes no null |
+| `string`                             | A number, `bool`, `char` or `DateTime`                        | `Convert` or `DateTime.Parse`, which throw when the text is not valid          |
+| `string`                             | An enum                                                       | By name or number. Any other text leaves the default value                     |
+| An enum                              | `string`                                                      | Its name                                                                       |
+| An enum or a number                  | An enum or a number, one of them being an enum                | By numeric value, not by name                                                  |
+| A class                              | The same class                                                | Assigned: both objects share it                                                |
+| A class                              | Another class, or the same one when only one side is nullable | Through the mapper registered for the pair                                     |
+| A list, an array or another sequence | `List<T>`, an array, or a collection interface                | Copied when the types differ. Items of another class go through their mapper   |
+
+Between any other pair, such as `int` to `string` or `decimal` to `double`, the property is not mapped and the build warns with `EQMAP001`. Set it in an after-map event.
+
+### Compiler Diagnostics
+
+| Id         | Warns that                                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `EQMAP001` | Source and destination have a property to match, but the generator has no conversion between the types. The property is not mapped         |
+| `EQMAP002` | A `[MapFrom]` names a property the source does not have                                                                                    |
+| `EQMAP003` | The destination cannot be created without a value (a constructor parameter or a `required` member) that the source lacks. It gets a default |
+
+Mark the property with `[NotMapped]` when leaving it out is intended. To change the severity for a whole project, use `.editorconfig`:
+
+```ini
+[*.cs]
+dotnet_diagnostic.EQMAP001.severity = error
+dotnet_diagnostic.EQMAP002.severity = error
+```
 
 ## 🔍 Generated Code Example
 
-For the aggregation example above, the generator produces optimized code like:
+For the aggregation example above, the generator writes (line breaks added):
 
 ```csharp
 public virtual PersonDestination? Map(PersonSource? source, PersonDestination? destination)
@@ -482,11 +549,11 @@ public virtual PersonDestination? Map(PersonSource? source, PersonDestination? d
 
     destination.FullName = string.Join(" ", new object?[] { source.FirstName, source.LastName }
         .Where(x => x != null && !string.IsNullOrEmpty(x.ToString()))
-        .Select(x => x.ToString()));
+        .Select(x => x!.ToString()));
 
     destination.JobTitle = string.Join(" - ", new object?[] { source.Department, source.Position }
         .Where(x => x != null && !string.IsNullOrEmpty(x.ToString()))
-        .Select(x => x.ToString()));
+        .Select(x => x!.ToString()));
 
     destination.TotalIncome = new[] { source.Salary, source.Bonus, source.Commission }.Sum();
     destination.AverageIncome = new[] { source.Salary, source.Bonus, source.Commission }.Average();
@@ -501,21 +568,21 @@ public virtual PersonDestination? Map(PersonSource? source, PersonDestination? d
 }
 ```
 
-## 📋 Backward Compatibility
+## 📋 Single-Property Mapping
 
-The library maintains full backward compatibility. Existing single-property mappings continue to work:
+`[MapFrom]` with a single name maps from a property with another name. A path such as `"Address.Street"` reads a nested one:
 
 ```csharp
-public class LegacyDestination
+public class ContactDestination
 {
-    [MapFrom(typeof(UserSource), nameof(UserSource.FirstName))]  // Still works!
+    [MapFrom(typeof(UserSource), nameof(UserSource.FirstName))]
     public string Name { get; set; } = string.Empty;
 }
 ```
 
 ## 🛠️ Development & Debugging
 
-For debugging the source generator during development:
+To debug the source generator, add this to `MapperGenerator.Initialize` and attach to the compiler process:
 
 ```csharp
 #if DEBUG
@@ -525,12 +592,11 @@ For debugging the source generator during development:
 
 ## 📊 Performance
 
-eQuantic.Mapper generates highly optimized code with:
+The generated mapper is made of plain assignments and uses no reflection. What costs more than an assignment:
 
-- **Zero reflection** - All mapping logic is compile-time generated
-- **Minimal allocations** - Efficient object creation and property assignment
-- **Type safety** - Full compile-time type checking
-- **Inlining-friendly** - Code structure optimized for JIT inlining
+- **Aggregations** put the values in an array first.
+- **Nested objects and lists of them** get their mapper from the dependency injection container each time.
+- **`AddMappers()`** scans assemblies by reflection, once at startup, and **`InvokeMap`** calls the mapper by reflection.
 
 ## 🤝 Contributing
 
@@ -538,7 +604,7 @@ Contributions are welcome! Please feel free to submit a Pull Request. For major 
 
 ## 📄 License
 
-This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ## 🔗 Links
 

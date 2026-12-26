@@ -10,31 +10,26 @@ internal class DefaultPropertyStrategy : IPropertyMappingStrategy
 {
     public bool CanHandle(PropertyMappingContext context)
     {
-        var srcType = context.SourceProperty.Type.IsNullable() ? 
-            (context.SourceProperty.Type.GetFirstTypeArgument() ?? context.SourceProperty.Type) : 
-            context.SourceProperty.Type;
-        
-        var destType = context.DestinationProperty.Type.IsNullable() ? 
-            (context.DestinationProperty.Type.GetFirstTypeArgument() ?? context.DestinationProperty.Type) : 
-            context.DestinationProperty.Type;
-        
-        return srcType?.Name == destType?.Name;
+        var srcType = context.SourceProperty.Type.WithoutNullable();
+        var destType = context.DestinationType.WithoutNullable();
+
+        // Types of the same name in different namespaces are not the same type
+        return srcType.Name == destType.Name && context.Compilation.HasImplicitConversion(srcType, destType);
     }
 
     public void GenerateMapping(PropertyMappingContext context, CodeWriter writer)
     {
         var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-        var verifyNullability = context.VerifyNullability;
 
         if (srcProperty.Type.IsNullable())
         {
-            var srcType = srcProperty.Type.GetFirstTypeArgument() ?? srcProperty.Type;
+            var srcType = srcProperty.Type.WithoutNullable();
             if (srcType.IsString())
             {
                 GenerateNullableStringMapping(context, writer, srcType);
             }
-            else if (srcType.IsNumeric() || srcType.IsBoolean() || srcType.Is<Guid>() || srcType.Is<DateTime>())
+            else if (srcType.IsNumeric() || srcType.IsBoolean() || srcType.Is<Guid>() || srcType.Is<DateTime>() ||
+                     (srcType.IsValueType && !context.DestinationType.IsNullable()))
             {
                 GenerateNullableValueTypeMapping(context, writer, srcType);
             }
@@ -49,93 +44,84 @@ internal class DefaultPropertyStrategy : IPropertyMappingStrategy
             if (srcProperty.Type.IsString() && context.VerifyNullability)
             {
                 // For strings, even if not nullable, we should check IsNullOrEmpty when VerifyNullability is true
-                using (writer.BeginScope($"if (!string.IsNullOrEmpty({context.SourceVariableName}.{srcProperty.Name}))"))
+                using (writer.BeginScope($"if (!string.IsNullOrEmpty({context.Source}))"))
                 {
-                    writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name};");
+                    writer.AppendLine($"{context.Destination} = {context.Source};");
                 }
             }
             else
             {
                 // Simple assignment for other non-nullable types
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name};");
+                writer.AppendLine($"{context.Destination} = {context.Source};");
             }
         }
     }
 
     private void GenerateNullableStringMapping(PropertyMappingContext context, CodeWriter writer, ITypeSymbol srcType)
     {
-        var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-
         if (context.VerifyNullability)
         {
             // Always use !string.IsNullOrEmpty() check when VerifyNullability is true for strings
-            using (writer.BeginScope($"if (!string.IsNullOrEmpty({context.SourceVariableName}.{srcProperty.Name}))"))
+            using (writer.BeginScope($"if (!string.IsNullOrEmpty({context.Source}))"))
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name};");
+                writer.AppendLine($"{context.Destination} = {context.Source};");
             }
         }
         else
         {
-            if (destProperty.Type.IsNullable())
+            if (context.DestinationType.IsNullable())
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name};");
+                writer.AppendLine($"{context.Destination} = {context.Source};");
             }
             else
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = string.IsNullOrEmpty({context.SourceVariableName}.{srcProperty.Name}) ? string.Empty : {context.SourceVariableName}.{srcProperty.Name};");
+                writer.AppendLine($"{context.Destination} = string.IsNullOrEmpty({context.Source}) ? string.Empty : {context.Source};");
             }
         }
     }
 
     private void GenerateNullableValueTypeMapping(PropertyMappingContext context, CodeWriter writer, ITypeSymbol srcType)
     {
-        var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-
         if (context.VerifyNullability)
         {
             writer.AppendLine();
-            using (writer.BeginScope($"if ({context.SourceVariableName}.{srcProperty.Name}.HasValue)"))
+            using (writer.BeginScope($"if ({context.Source}.HasValue)"))
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name}.Value;");
+                writer.AppendLine($"{context.Destination} = {context.Source}.Value;");
             }
         }
         else
         {
-            if (destProperty.Type.IsNullable())
+            if (context.DestinationType.IsNullable())
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name};");
+                writer.AppendLine($"{context.Destination} = {context.Source};");
             }
             else
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name} ?? {srcType.GetDefaultValue()};");
+                writer.AppendLine($"{context.Destination} = {context.Source} ?? {srcType.GetDefaultValue()};");
             }
         }
     }
 
     private void GenerateNullableReferenceTypeMapping(PropertyMappingContext context, CodeWriter writer)
     {
-        var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-
         if (context.VerifyNullability)
         {
             writer.AppendLine();
-            using (writer.BeginScope($"if ({context.SourceVariableName}.{srcProperty.Name} != null)"))
+            using (writer.BeginScope($"if ({context.Source} != null)"))
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name};");
+                writer.AppendLine($"{context.Destination} = {context.Source};");
             }
         }
         else
         {
-            if (destProperty.Type.IsNullable())
+            if (context.DestinationType.IsNullable())
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name};");
+                writer.AppendLine($"{context.Destination} = {context.Source};");
             }
             else
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name} != null ? {context.SourceVariableName}.{srcProperty.Name} : default;");
+                writer.AppendLine($"{context.Destination} = {context.Source} != null ? {context.Source} : default!;");
             }
         }
     }

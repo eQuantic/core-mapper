@@ -31,9 +31,10 @@ public sealed class MapperGenerator : ISourceGenerator
             return;
         }
 
+        var reported = new HashSet<(Location, string)>();
         foreach (var mapperInfo in receiver.Infos)
         {
-            WriteMapper(mapperInfo, context);
+            WriteMapper(mapperInfo, context, reported);
         }
     }
     
@@ -42,13 +43,20 @@ public sealed class MapperGenerator : ISourceGenerator
     /// </summary>
     /// <param name="mapperInfo">The mapper information.</param>
     /// <param name="context">The generator execution context.</param>
-    private static void WriteMapper(MapperInfo mapperInfo, GeneratorExecutionContext context)
+    /// <param name="reported">What was already reported: two mappers can share a destination, and its problems.</param>
+    private static void WriteMapper(MapperInfo mapperInfo, GeneratorExecutionContext context,
+        HashSet<(Location, string)> reported)
     {
         var asynchronous = mapperInfo.IsAsyncMode();
         var className = mapperInfo.MapperClass.Name;
         var fileName = $"{className}.g.cs";
-        var mapperWriter = new MapperWriter(mapperInfo, asynchronous);
+        var mapperWriter = new MapperWriter(mapperInfo, asynchronous, context.Compilation);
         
         context.AddSource(fileName, SourceText.From(mapperWriter.GenerateMapper(), new UTF8Encoding(false)));
+
+        foreach (var diagnostic in mapperWriter.Diagnostics.Where(o => reported.Add((o.Location, o.ToString()))))
+        {
+            context.ReportDiagnostic(diagnostic);
+        }
     }
 }

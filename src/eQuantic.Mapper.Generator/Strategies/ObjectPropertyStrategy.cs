@@ -11,46 +11,50 @@ internal class ObjectPropertyStrategy : IPropertyMappingStrategy
     public bool CanHandle(PropertyMappingContext context)
     {
         var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
 
         return !srcProperty.Type.IsPrimitive() && 
                !srcProperty.Type.IsArray() &&
                srcProperty.Type is { IsValueType: false, IsReferenceType: true } &&
-               !destProperty.Type.IsPrimitive() && 
-               !destProperty.Type.IsArray() &&
-               destProperty.Type is { IsValueType: false, IsReferenceType: true } &&
-               srcProperty.Type.ToString() != destProperty.Type.ToString();
+               !context.DestinationType.IsPrimitive() && 
+               !context.DestinationType.IsArray() &&
+               context.DestinationType is { IsValueType: false, IsReferenceType: true } &&
+               srcProperty.Type.ToString() != context.DestinationType.ToString() &&
+               CanHaveMapper(srcProperty.Type) && CanHaveMapper(context.DestinationType);
     }
+
+    /// <summary>
+    /// Whether a nested mapper can be asked for by the name of the type, which leaves out its type arguments.
+    /// </summary>
+    public static bool CanHaveMapper(ITypeSymbol type) => type is INamedTypeSymbol { IsGenericType: false };
 
     public void GenerateMapping(PropertyMappingContext context, CodeWriter writer)
     {
         var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
 
-        using (writer.BeginScope($"if ({context.SourceVariableName}.{srcProperty.Name} != null)"))
+        using (writer.BeginScope($"if ({context.Source} != null)"))
         {
-            writer.AppendLine($"var mapper = MapperFactory?.GetAnyMapper<{srcProperty.Type.GetName()}, {destProperty.Type.GetName()}>();");
+            writer.AppendLine($"var mapper = MapperFactory?.GetAnyMapper<{srcProperty.Type.GetName()}, {context.DestinationType.GetName()}>();");
             using (writer.BeginScope("if (mapper != null)"))
             {
                 if (context.IsAsync)
                 {
-                    writer.AppendLine($"var mapped{destProperty.Name} = await mapper.MapAsync({context.SourceVariableName}.{srcProperty.Name}, cancellationToken);");
+                    writer.AppendLine($"var mapped{context.DestinationName} = await mapper.MapAsync({context.Source}, cancellationToken);");
                 }
                 else
                 {
-                    writer.AppendLine($"var mapped{destProperty.Name} = mapper.Map({context.SourceVariableName}.{srcProperty.Name});");
+                    writer.AppendLine($"var mapped{context.DestinationName} = mapper.Map({context.Source});");
                 }
 
                 if (context.VerifyNullability)
                 {
-                    using (writer.BeginScope($"if (mapped{destProperty.Name} != null)"))
+                    using (writer.BeginScope($"if (mapped{context.DestinationName} != null)"))
                     {
-                        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = mapped{destProperty.Name};");
+                        writer.AppendLine($"{context.Destination} = mapped{context.DestinationName};");
                     }
                 }
                 else
                 {
-                    writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = mapped{destProperty.Name}!;");
+                    writer.AppendLine($"{context.Destination} = mapped{context.DestinationName}!;");
                 }
             }
         }

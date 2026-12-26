@@ -47,52 +47,30 @@ internal class SyntaxReceiver : ISyntaxContextReceiver
                 return;
             }
 
-            var source = (INamedTypeSymbol?)generatedAttr.ConstructorArguments[0].Value;
+            // Read by parameter name: the position of an argument depends on the constructor that was used
+            var arguments = (generatedAttr.AttributeConstructor?.Parameters ?? [])
+                .Zip(generatedAttr.ConstructorArguments, (parameter, argument) => (parameter.Name, argument.Value))
+                .ToDictionary(o => o.Name, o => o.Value);
 
-            if (source == null)
+            if (Argument("sourceType") is not INamedTypeSymbol source ||
+                Argument("destinationType") is not INamedTypeSymbol destination)
             {
                 return;
             }
 
-            var destination = (INamedTypeSymbol?)generatedAttr.ConstructorArguments[1].Value;
+            var mapperContext = Argument("context") as INamedTypeSymbol;
+            var direction = Argument("direction") is uint value ? value : 0;
+            var verifyNullability = Argument("verifyNullability") is true;
+            var omitConstructor = Argument("omitConstructor") is true;
+            var location = generatedAttr.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? context.Node.GetLocation();
 
-            if (destination == null)
-            {
-                return;
-            }
+            Infos.Add(new MapperInfo(anyClass, source, destination, mapperContext, direction, verifyNullability, omitConstructor, location));
+            return;
 
-            var thirdArg = generatedAttr.ConstructorArguments.Length == 3
-                ? generatedAttr.ConstructorArguments[2].Value
-                : null;
-
-            var fourthArg = generatedAttr.ConstructorArguments.Length == 4
-                ? generatedAttr.ConstructorArguments[3].Value
-                : null;
-
-            var fifthArg = generatedAttr.ConstructorArguments.Length == 5
-                ? generatedAttr.ConstructorArguments[4].Value
-                : null;
-
-            var mapperContextArg = generatedAttr.GetNamedArgument("Context");
-            var mapperContext = mapperContextArg != null ? (INamedTypeSymbol?)mapperContextArg :
-                thirdArg is not null and not bool and not uint ? (INamedTypeSymbol?)thirdArg : null;
-
-            var directionArg = generatedAttr.GetNamedArgument("Direction");
-            if (directionArg == null && thirdArg is uint)
-            {
-                directionArg = thirdArg;
-            }
-            var direction = directionArg is uint u ? u : 0;
-            
-            var verifyNullabilityArg = generatedAttr.GetNamedArgument("VerifyNullability");
-            var verifyNullability = verifyNullabilityArg is true ||
-                                    ((thirdArg is not bool and not uint && fourthArg is true) || thirdArg is true);
-
-            var omitConstructorArg = generatedAttr.GetNamedArgument("OmitConstructor");
-            var omitConstructor = omitConstructorArg is true ||
-                                  (fifthArg is true || (thirdArg is bool && fourthArg is true));
-
-            Infos.Add(new MapperInfo(anyClass, source, destination, mapperContext, direction, verifyNullability, omitConstructor));
+            // A property set by name wins, since the attribute sets it after its constructor
+            object? Argument(string name) =>
+                generatedAttr.GetNamedArgument(char.ToUpperInvariant(name[0]) + name.Substring(1)) ??
+                (arguments.TryGetValue(name, out var argument) ? argument : null);
         }
         catch (Exception ex)
         {

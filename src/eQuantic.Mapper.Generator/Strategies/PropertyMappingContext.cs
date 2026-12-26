@@ -13,9 +13,14 @@ internal class PropertyMappingContext
     public IPropertySymbol SourceProperty { get; set; } = null!;
 
     /// <summary>
-    /// Gets the destination property symbol.
+    /// Gets the name of the destination member.
     /// </summary>
-    public IPropertySymbol DestinationProperty { get; set; } = null!;
+    public string DestinationName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the type of the destination member.
+    /// </summary>
+    public ITypeSymbol DestinationType { get; set; } = null!;
 
     /// <summary>
     /// Gets a value indicating whether to verify nullability.
@@ -28,12 +33,18 @@ internal class PropertyMappingContext
     public bool IsAsync { get; set; }
 
     /// <summary>
-    /// Gets the source variable name (usually "source").
+    /// Gets the compilation the types belong to.
     /// </summary>
-    public string SourceVariableName { get; set; } = "source";
+    public Compilation Compilation { get; set; } = null!;
 
     /// <summary>
-    /// Gets the destination variable name (usually "destination").
+    /// Gets the expression the value is read from (e.g. "source.Name").
     /// </summary>
-    public string DestinationVariableName { get; set; } = "destination";
+    public string Source { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the expression the value is assigned to: a member (e.g. "destination.Name"), or a variable
+    /// when the value is needed before the destination exists.
+    /// </summary>
+    public string Destination { get; set; } = string.Empty;
 }
