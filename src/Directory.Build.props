@@ -1,0 +1,9 @@
+<Project>
+
+    <!-- The one version of both packages. It is the development default: releases stamp the real one
+         via -p:Version (semantic-release) and commit it back here, so it is never changed by hand. -->
+    <PropertyGroup>
+        <Version>2.3.0</Version>
+    </PropertyGroup>
+
+</Project>
