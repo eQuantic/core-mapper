@@ -56,31 +56,24 @@ public static class ServiceCollectionExtensions
     private static void AddMapper(Type concreteType, Type interfaceType, Type interfaceWithContextType,
         IServiceCollection services)
     {
-        var interfaces = concreteType.GetInterfaces();
-        var mapperInterface = interfaces
-            .FirstOrDefault(o => o.GenericTypeArguments.Length > 0 && o.GetGenericTypeDefinition() == interfaceType);
+        var interfaces = concreteType.GetInterfaces().Where(o => o.IsGenericType).ToArray();
+        var withContext = interfaces.Where(o => o.GetGenericTypeDefinition() == interfaceWithContextType).ToArray();
 
-        if (mapperInterface == null)
+        // A bidirectional mapper implements the interface once for each direction
+        var withoutContext = interfaces
+            .Where(o => o.GetGenericTypeDefinition() == interfaceType &&
+                        !withContext.Any(c => HasSameTypes(c, o)));
+
+        foreach (var mapperInterface in withContext.Concat(withoutContext))
         {
-            return;
-        }
-
-        var sourceType = mapperInterface.GenericTypeArguments[0];
-        var destinationType = mapperInterface.GenericTypeArguments[1];
-
-        var mapperWithContextInterface = interfaces
-            .FirstOrDefault(o =>
-                o.GenericTypeArguments.Length > 0 && o.GetGenericTypeDefinition() == interfaceWithContextType);
-
-        if (mapperWithContextInterface != null)
-        {
-            var contextType = mapperWithContextInterface.GenericTypeArguments[2];
-            services.AddTransient(interfaceWithContextType.MakeGenericType(sourceType, destinationType, contextType),
-                concreteType);
-        }
-        else
-        {
-            services.AddTransient(interfaceType.MakeGenericType(sourceType, destinationType), concreteType);
+            services.AddTransient(mapperInterface, concreteType);
         }
     }
+
+    /// <summary>
+    /// Whether both interfaces map the same source to the same destination.
+    /// </summary>
+    private static bool HasSameTypes(Type first, Type second) =>
+        first.GenericTypeArguments[0] == second.GenericTypeArguments[0] &&
+        first.GenericTypeArguments[1] == second.GenericTypeArguments[1];
 }
