@@ -53,4 +53,30 @@ public class EnumMappingTests
             }
             """).Run();
     }
+
+    [TestCase("Status", "Order.Kind", "Status.Paid", ExpectedResult = "Online")]
+    [TestCase("Status?", "Order.Kind", "Status.Paid", ExpectedResult = "Online")]
+    [TestCase("Status?", "Order.Kind?", "Status.Paid", ExpectedResult = "Online")]
+    [TestCase("Order.Kind", "Status", "Order.Kind.Online", ExpectedResult = "Paid")]
+    [TestCase("int", "Order.Kind", "1", ExpectedResult = "Online")]
+    [TestCase("int", "Order.Kind?", "1", ExpectedResult = "Online")]
+    public object? A_value_maps_to_an_enum_declared_inside_a_class(string sourceType, string destinationType, string value)
+    {
+        return GeneratedMapper.From($$"""
+            namespace Shop;
+
+            public enum Status { Open, Paid }
+            public class Order { public enum Kind { Shop, Online } }
+            public class Source { public {{sourceType}} Value { get; set; } }
+            public class Destination { public {{destinationType}} Value { get; set; } }
+
+            [Mapper(typeof(Source), typeof(Destination))]
+            public partial class ShopMapper : IMapper;
+
+            public static class Scenario
+            {
+                public static object? Run() => $"{new ShopMapper(null!).Map(new Source { Value = {{value}} })!.Value}";
+            }
+            """).Run();
+    }
 }

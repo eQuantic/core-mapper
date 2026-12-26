@@ -59,9 +59,9 @@ internal sealed class GeneratedMapper
     /// <summary>Every compiler error, and every compiler warning inside a generated file.</summary>
     public IReadOnlyList<string> Problems { get; }
 
-    public static GeneratedMapper From(string source)
+    public static GeneratedMapper From(string source, LanguageVersion languageVersion = LanguageVersion.CSharp12)
     {
-        var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.CSharp12);
+        var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(languageVersion);
         var compilation = CSharpCompilation.Create(
             $"consumer_{Guid.NewGuid():N}",
             [
