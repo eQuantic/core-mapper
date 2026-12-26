@@ -2,6 +2,7 @@ using eQuantic.Mapper.Generator.Extensions;
 using eQuantic.Mapper.Generator.Strategies;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace eQuantic.Mapper.Generator;
 
@@ -569,11 +570,18 @@ internal class MapperWriter(MapperInfo mapperInfo, bool asynchronous, Compilatio
             return null;
         }
 
-        // Check if we need conditional mapping
-        var condition = GetConditionFromMapWhen(mapWhen, srcProperties, descriptor);
-        if (string.IsNullOrEmpty(condition))
+        if (mapWhen == null)
         {
             return new MemberMapping(member, write);
+        }
+
+        // The condition is there to hide the value: without one to check, the value stays hidden
+        var condition = ResolveCondition(descriptor, srcProperties, mapWhen, out var problem);
+        if (condition == null)
+        {
+            diagnostics.Add(MapperDiagnostics.CannotCheck(mapWhen.LocationIn(compilation) ?? mapperInfo.Location,
+                descriptor.SourceClass, descriptor.DestinationClass, member.Name, problem));
+            return null;
         }
 
         return new MemberMapping(member, (writer, target) =>
@@ -792,72 +800,114 @@ internal class MapperWriter(MapperInfo mapperInfo, bool asynchronous, Compilatio
             member.Type, target, aggregationValue, separator);
     }
 
-    // Copy all the helper methods from MapperTemplate.partial.cs
-    private static string GetConditionFromMapWhen(AttributeData? mapWhenAttribute, IList<IPropertySymbol> srcProperties, MapperDescriptor descriptor)
+    /// <summary>
+    /// Finds the C# condition a <c>[MapWhen]</c> asks for, or gives null and says why there is none.
+    /// </summary>
+    private string? ResolveCondition(MapperDescriptor descriptor, IList<IPropertySymbol> srcProperties,
+        AttributeData mapWhen, out string problem)
     {
-        if (mapWhenAttribute == null || mapWhenAttribute.ConstructorArguments.Length < 1)
-            return string.Empty;
+        problem = string.Empty;
 
-        var firstArg = mapWhenAttribute.ConstructorArguments[0];
-        if (firstArg.Value is not string condition)
-            return string.Empty;
-
-        // Check if it's an expression (second argument is true)
-        var isExpression = mapWhenAttribute.ConstructorArguments.Length > 1 && 
-                          mapWhenAttribute.ConstructorArguments[1].Value is true;
-
-        if (isExpression)
+        var arguments = mapWhen.ConstructorArguments;
+        if (arguments.Length == 0 || arguments[0].Value is not string condition || string.IsNullOrWhiteSpace(condition))
         {
-            // Return the expression as-is, but check for Context references
-            // Examples: "Context?.IncludeSensitiveData == true", "source.Age >= 18"
-            
-            // If the expression contains Context but mapper doesn't have context, return empty (skip mapping)
-            if (condition.Contains("Context") && !descriptor.HasContext)
-            {
-                return string.Empty;
-            }
-            
-            return condition;
-        }
-        else
-        {
-            // It's a simple property name, check if it exists and build the condition
-            var property = srcProperties.FirstOrDefault(p => 
-                string.Equals(p.Name, condition, StringComparison.InvariantCultureIgnoreCase));
-            
-            if (property != null)
-            {
-                // For boolean properties, just check if true
-                if (property.Type.IsBoolean())
-                {
-                    return $"source.{property.Name} == true";
-                }
-                // For nullable booleans
-                else if (property.Type.IsNullableBoolean())
-                {
-                    return $"source.{property.Name} == true";
-                }
-                // For other types, check if not null/empty
-                else if (property.Type.IsString())
-                {
-                    return $"!string.IsNullOrEmpty(source.{property.Name})";
-                }
-                else
-                {
-                    return $"source.{property.Name} != null";
-                }
-            }
-            
-            // If property not found, try nested property path
-            if (condition.Contains('.'))
-            {
-                return $"{BuildNestedPropertyAccessor(condition)} == true";
-            }
+            problem = "is empty";
+            return null;
         }
 
-        return string.Empty;
+        // An expression is copied as it is (e.g. "source.Age >= 18"), for the compiler to check
+        if (arguments.Length > 1 && arguments[1].Value is true)
+        {
+            if (!ReadsContext(condition) || HasContextMember(descriptor))
+            {
+                return condition;
+            }
+
+            problem = $"reads the context, and '{descriptor.MapperClassName}' has no context type";
+            return null;
+        }
+
+        var property = FindProperty(srcProperties, condition) ?? FindReadableProperty(descriptor.SourceClass, condition);
+        if (property != null)
+        {
+            if (property.Type.IsBoolean() || property.Type.IsNullableBoolean())
+            {
+                return $"source.{property.Name} == true";
+            }
+
+            return property.Type.IsString()
+                ? $"!string.IsNullOrEmpty(source.{property.Name})"
+                : $"source.{property.Name} != null";
+        }
+
+        if (condition.Contains('.'))
+        {
+            return $"{BuildNestedPropertyAccessor(condition)} == true";
+        }
+
+        problem = $"names '{condition}', and '{descriptor.SourceClass.Name}' has no such property to read";
+        return null;
     }
-    
+
+    /// <summary>
+    /// Finds a property that the mapper can read but does not map, because it has no setter or is marked with
+    /// <c>[NotMapped]</c>: a condition needs no more than that.
+    /// </summary>
+    private IPropertySymbol? FindReadableProperty(INamedTypeSymbol sourceClass, string name)
+    {
+        var types = new List<INamedTypeSymbol>();
+        for (var current = sourceClass; current != null; current = current.BaseType)
+        {
+            types.Add(current);
+        }
+
+        if (sourceClass.TypeKind == TypeKind.Interface)
+        {
+            types.AddRange(sourceClass.AllInterfaces);
+        }
+
+        return FindProperty(types
+            .SelectMany(o => o.GetMembers().OfType<IPropertySymbol>())
+            .Where(o => !o.IsStatic && !o.HasParameters() && o.GetMethod is { } getter &&
+                        compilation.IsSymbolAccessibleWithin(getter, mapperInfo.MapperClass))
+            .ToList(), name);
+    }
+
+    /// <summary>
+    /// Whether the expression reads the <c>Context</c> of the mapper, and not a member of something else that
+    /// has the same name.
+    /// </summary>
+    private static bool ReadsContext(string expression) => SyntaxFactory.ParseExpression(expression)
+        .DescendantNodesAndSelf()
+        .OfType<IdentifierNameSyntax>()
+        .Any(o => o.Identifier.ValueText == "Context" && o.Parent switch
+        {
+            MemberAccessExpressionSyntax access => access.Name != o || access.Expression is ThisExpressionSyntax,
+            MemberBindingExpressionSyntax => false,
+            _ => true
+        });
+
+    /// <summary>
+    /// Whether the mapper has a <c>Context</c>: the one of its context type, or one it declares itself.
+    /// </summary>
+    private bool HasContextMember(MapperDescriptor descriptor)
+    {
+        if (descriptor.HasContext)
+        {
+            return true;
+        }
+
+        for (var current = mapperInfo.MapperClass; current != null; current = current.BaseType)
+        {
+            if (!current.GetMembers("Context").IsEmpty)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static string[] GetPropertyNamesFromAttribute(AttributeData? mapFromAttribute)
     {
         if (mapFromAttribute == null || mapFromAttribute.ConstructorArguments.Length < 2)
