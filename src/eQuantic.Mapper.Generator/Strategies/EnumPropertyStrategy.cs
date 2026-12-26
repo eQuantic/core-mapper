@@ -10,28 +10,32 @@ internal class EnumPropertyStrategy : IPropertyMappingStrategy
 {
     public bool CanHandle(PropertyMappingContext context)
     {
-        return context.DestinationProperty.Type.IsEnum() || context.SourceProperty.Type.IsEnum();
+        var srcType = context.SourceProperty.Type;
+        var destType = context.DestinationType;
+
+        return destType.IsEnum()
+            ? srcType.IsEnum() || srcType.IsNumeric() || srcType.IsString()
+            : srcType.IsEnum() && (destType.IsNumeric() || destType.IsString());
     }
 
     public void GenerateMapping(PropertyMappingContext context, CodeWriter writer)
     {
         var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
 
-        if (destProperty.Type.IsEnum() && srcProperty.Type.IsEnum())
+        if (context.DestinationType.IsEnum() && srcProperty.Type.IsEnum())
         {
             GenerateEnumToEnumMapping(context, writer);
         }
-        else if ((destProperty.Type.IsEnum() && srcProperty.Type.IsNumeric()) ||
-                 (srcProperty.Type.IsEnum() && destProperty.Type.IsNumeric()))
+        else if ((context.DestinationType.IsEnum() && srcProperty.Type.IsNumeric()) ||
+                 (srcProperty.Type.IsEnum() && context.DestinationType.IsNumeric()))
         {
             GenerateEnumToNumericMapping(context, writer);
         }
-        else if (destProperty.Type.IsEnum() && srcProperty.Type.IsString())
+        else if (context.DestinationType.IsEnum() && srcProperty.Type.IsString())
         {
             GenerateStringToEnumMapping(context, writer);
         }
-        else if (srcProperty.Type.IsEnum() && destProperty.Type.IsString())
+        else if (srcProperty.Type.IsEnum() && context.DestinationType.IsString())
         {
             GenerateEnumToStringMapping(context, writer);
         }
@@ -40,9 +44,9 @@ internal class EnumPropertyStrategy : IPropertyMappingStrategy
     private void GenerateEnumToEnumMapping(PropertyMappingContext context, CodeWriter writer)
     {
         var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
         var srcPropertyType = srcProperty.Type.GetUnderlyingType() ?? srcProperty.Type;
-        var destPropertyType = destProperty.Type.GetUnderlyingType() ?? destProperty.Type;
+        var destPropertyType = context.DestinationType.GetUnderlyingType() ?? context.DestinationType;
+        var destTypeName = destPropertyType.Name;
 
         // Same type
         if (destPropertyType.TryFullName() == srcPropertyType.TryFullName())
@@ -51,26 +55,26 @@ internal class EnumPropertyStrategy : IPropertyMappingStrategy
             {
                 if (context.VerifyNullability)
                 {
-                    using (writer.BeginScope($"if ({context.SourceVariableName}.{srcProperty.Name}.HasValue)"))
+                    using (writer.BeginScope($"if ({context.Source}.HasValue)"))
                     {
-                        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name}.Value;");
+                        writer.AppendLine($"{context.Destination} = {context.Source}.Value;");
                     }
                 }
                 else
                 {
-                    if (destProperty.Type.IsNullable())
+                    if (context.DestinationType.IsNullable())
                     {
-                        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name};");
+                        writer.AppendLine($"{context.Destination} = {context.Source};");
                     }
                     else
                     {
-                        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name} ?? default;");
+                        writer.AppendLine($"{context.Destination} = {context.Source} ?? default;");
                     }
                 }
             }
             else
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name};");
+                writer.AppendLine($"{context.Destination} = {context.Source};");
             }
         }
         else // Different types
@@ -79,52 +83,56 @@ internal class EnumPropertyStrategy : IPropertyMappingStrategy
             {
                 if (context.VerifyNullability)
                 {
-                    using (writer.BeginScope($"if ({context.SourceVariableName}.{srcProperty.Name}.HasValue)"))
+                    using (writer.BeginScope($"if ({context.Source}.HasValue)"))
                     {
-                        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = ({destProperty.Type.Name})(int){context.SourceVariableName}.{srcProperty.Name}.Value;");
+                        writer.AppendLine($"{context.Destination} = ({destTypeName})(int){context.Source}.Value;");
                     }
                 }
                 else
                 {
-                    if (destProperty.Type.IsNullable())
+                    if (context.DestinationType.IsNullable())
                     {
-                        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name}.HasValue ? ({destProperty.Type.Name})(int){context.SourceVariableName}.{srcProperty.Name}.Value : null;");
+                        writer.AppendLine($"{context.Destination} = {context.Source}.HasValue ? ({destTypeName})(int){context.Source}.Value : null;");
                     }
                     else
                     {
-                        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name}.HasValue ? ({destProperty.Type.Name})(int){context.SourceVariableName}.{srcProperty.Name}.Value : default;");
+                        writer.AppendLine($"{context.Destination} = {context.Source}.HasValue ? ({destTypeName})(int){context.Source}.Value : default;");
                     }
                 }
             }
             else
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = ({destProperty.Type.Name})(int){context.SourceVariableName}.{srcProperty.Name};");
+                writer.AppendLine($"{context.Destination} = ({destTypeName})(int){context.Source};");
             }
         }
     }
 
     private void GenerateEnumToNumericMapping(PropertyMappingContext context, CodeWriter writer)
     {
-        var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = ({destProperty.Type.Name}){context.SourceVariableName}.{srcProperty.Name};");
+        var destTypeName = context.DestinationType.WithoutNullable().Name;
+        writer.AppendLine($"{context.Destination} = ({destTypeName}){context.Source};");
     }
 
     private void GenerateStringToEnumMapping(PropertyMappingContext context, CodeWriter writer)
     {
-        var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-        
-        using (writer.BeginScope($"if (Enum.TryParse({context.SourceVariableName}.{srcProperty.Name}, out {destProperty.Type.Name} dest{destProperty.Name}))"))
+        var destType = context.DestinationType.WithoutNullable().ToReference();
+        var variable = $"dest{context.DestinationName}";
+        var parse = $"Enum.TryParse({context.Source}, out {destType} {variable})";
+
+        if (context.DestinationType.IsNullable() && !context.VerifyNullability)
         {
-            writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = dest{destProperty.Name};");
+            writer.AppendLine($"{context.Destination} = {parse} ? {variable} : ({destType}?)null;");
+            return;
+        }
+
+        using (writer.BeginScope($"if ({parse})"))
+        {
+            writer.AppendLine($"{context.Destination} = {variable};");
         }
     }
 
     private void GenerateEnumToStringMapping(PropertyMappingContext context, CodeWriter writer)
     {
-        var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name}.ToString();");
+        writer.AppendLine($"{context.Destination} = {context.Source}.ToString();");
     }
 }

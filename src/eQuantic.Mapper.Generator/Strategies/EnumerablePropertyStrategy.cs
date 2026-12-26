@@ -10,68 +10,85 @@ internal class EnumerablePropertyStrategy : IPropertyMappingStrategy
 {
     public bool CanHandle(PropertyMappingContext context)
     {
-        return context.DestinationProperty.Type.IsAnyEnumerable() || context.SourceProperty.Type.IsAnyEnumerable();
+        var srcType = context.SourceProperty.Type;
+        var destType = context.DestinationType;
+        var srcItemType = srcType.GetFirstTypeArgument();
+        var destItemType = destType.GetFirstTypeArgument();
+
+        if (srcItemType == null || destItemType == null ||
+            (!srcType.IsAnyEnumerable() && !destType.IsAnyEnumerable()) ||
+            !srcType.IsSequenceOf(srcItemType))
+        {
+            return false;
+        }
+
+        return IsSameItem(srcItemType, destItemType)
+            ? GetCastMethod(context) != null
+            : GetCastMethod(destType) != null &&
+              ObjectPropertyStrategy.CanHaveMapper(srcItemType) && ObjectPropertyStrategy.CanHaveMapper(destItemType);
     }
 
     public void GenerateMapping(PropertyMappingContext context, CodeWriter writer)
     {
-        var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-        var srcType = srcProperty.Type.GetFirstTypeArgument();
-        var destType = destProperty.Type.GetFirstTypeArgument();
+        var srcItemType = context.SourceProperty.Type.GetFirstTypeArgument()!;
+        var destItemType = context.DestinationType.GetFirstTypeArgument()!;
 
-        if (srcType != null && destType != null)
+        if (IsSameItem(srcItemType, destItemType))
         {
-            if (srcType.TryFullName() == destType.TryFullName())
-            {
-                GenerateSimpleEnumerableMapping(context, writer);
-            }
-            else
-            {
-                GenerateComplexEnumerableMapping(context, writer, srcType, destType);
-            }
+            GenerateSimpleEnumerableMapping(context, writer);
+        }
+        else
+        {
+            GenerateComplexEnumerableMapping(context, writer, srcItemType, destItemType);
         }
     }
+
+    private static bool IsSameItem(ITypeSymbol srcItemType, ITypeSymbol destItemType) =>
+        srcItemType.TryFullName() == destItemType.TryFullName();
 
     private void GenerateSimpleEnumerableMapping(PropertyMappingContext context, CodeWriter writer)
     {
         var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-        var castMethod = GetCastMethod(srcProperty, destProperty);
+        var castMethod = GetCastMethod(context);
 
         if (srcProperty.Type.IsNullable())
         {
             if (context.VerifyNullability)
             {
-                using (writer.BeginScope($"if ({context.SourceVariableName}.{srcProperty.Name} != null)"))
+                using (writer.BeginScope($"if ({context.Source} != null)"))
                 {
-                    writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name}{castMethod};");
+                    // Inside the check a "?." would say that the value can still be null
+                    writer.AppendLine($"{context.Destination} = {context.Source}{castMethod?.TrimStart('?')};");
                 }
             }
             else
             {
-                writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name}{castMethod} ?? [];");
+                // Between two list interfaces a null goes through when the destination takes it
+                var fallback = srcProperty.Type.IsListView() && context.DestinationType.IsListView() &&
+                               context.DestinationType.IsNullable()
+                    ? string.Empty
+                    : " ?? []";
+                writer.AppendLine($"{context.Destination} = {context.Source}{castMethod}{fallback};");
             }
         }
         else
         {
-            writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name}{castMethod};");
+            writer.AppendLine($"{context.Destination} = {context.Source}{castMethod};");
         }
     }
 
     private void GenerateComplexEnumerableMapping(PropertyMappingContext context, CodeWriter writer, ITypeSymbol srcType, ITypeSymbol destType)
     {
         var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
 
         string condition;
         if (srcProperty.Type.IsArray())
         {
-            condition = $"if ({context.SourceVariableName}.{srcProperty.Name}?.Length > 0)";
+            condition = $"if ({context.Source}?.Length > 0)";
         }
         else
         {
-            condition = $"if ({context.SourceVariableName}.{srcProperty.Name}?.Any() == true)";
+            condition = $"if ({context.Source}?.Any() == true)";
         }
 
         using (writer.BeginScope(condition))
@@ -81,76 +98,86 @@ internal class EnumerablePropertyStrategy : IPropertyMappingStrategy
             {
                 if (context.IsAsync)
                 {
-                    GenerateAsyncMapping(context, writer, destProperty);
+                    GenerateAsyncMapping(context, writer);
                 }
                 else
                 {
-                    GenerateSyncMapping(context, writer, destProperty);
+                    GenerateSyncMapping(context, writer);
                 }
             }
         }
     }
 
-    private void GenerateAsyncMapping(PropertyMappingContext context, CodeWriter writer, IPropertySymbol destProperty)
+    private void GenerateAsyncMapping(PropertyMappingContext context, CodeWriter writer)
     {
         var srcProperty = context.SourceProperty;
-        var destElementType = destProperty.Type.GetFirstTypeArgument()?.Name ?? "";
-        var castMethod = GetCastMethod(destProperty);
+        var destElementType = context.DestinationType.GetFirstTypeArgument()?.Name ?? "";
+        // The list built here already is what a list interface asks for
+        var castMethod = context.DestinationType.IsListView() ? string.Empty : GetCastMethod(context.DestinationType);
 
-        writer.AppendLine($"var listOf{destProperty.Name} = new List<{destElementType}>();");
-        using (writer.BeginScope($"foreach(var srcItemOf{srcProperty.Name} in {context.SourceVariableName}.{srcProperty.Name})"))
+        writer.AppendLine($"var listOf{context.DestinationName} = new List<{destElementType}>();");
+        using (writer.BeginScope($"foreach(var srcItemOf{srcProperty.Name} in {context.Source})"))
         {
-            writer.AppendLine($"var mappedItemOf{destProperty.Name} = await mapper.MapAsync(srcItemOf{srcProperty.Name}, cancellationToken);");
-            writer.AppendLine($"listOf{destProperty.Name}.Add(mappedItemOf{destProperty.Name}!);");
+            writer.AppendLine($"var mappedItemOf{context.DestinationName} = await mapper.MapAsync(srcItemOf{srcProperty.Name}, cancellationToken);");
+            writer.AppendLine($"listOf{context.DestinationName}.Add(mappedItemOf{context.DestinationName}!);");
         }
-        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = listOf{destProperty.Name}{castMethod};");
+        writer.AppendLine($"{context.Destination} = listOf{context.DestinationName}{castMethod};");
     }
 
-    private void GenerateSyncMapping(PropertyMappingContext context, CodeWriter writer, IPropertySymbol destProperty)
+    private void GenerateSyncMapping(PropertyMappingContext context, CodeWriter writer)
     {
-        var srcProperty = context.SourceProperty;
-        var castMethod = GetCastMethod(destProperty);
-        writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = {context.SourceVariableName}.{srcProperty.Name}.Select(o => mapper.Map(o)!){castMethod};");
+        var castMethod = GetCastMethod(context.DestinationType);
+        writer.AppendLine($"{context.Destination} = {context.Source}.Select(o => mapper.Map(o)!){castMethod};");
     }
 
-    private static string GetCastMethod(IPropertySymbol srcProperty, IPropertySymbol destProperty)
+    /// <summary>
+    /// What turns the source into the destination when both hold the same items, or null when nothing does.
+    /// </summary>
+    private static string? GetCastMethod(PropertyMappingContext context)
     {
-        var prefix = srcProperty.Type.IsNullable() ? "?" : "";
-        if (destProperty.Type.IsCollection() || destProperty.Type.IsList())
+        var srcType = context.SourceProperty.Type;
+        var destType = context.DestinationType;
+        var prefix = srcType.IsNullable() ? "?" : "";
+        var isAssignable = context.Compilation.HasImplicitConversion(srcType, destType);
+
+        if (destType.IsCollection() || destType.IsList())
         {
-            return srcProperty.Type.IsCollection() || srcProperty.Type.IsList() ? string.Empty : $"{prefix}.ToList()";
+            return isAssignable && (srcType.IsCollection() || srcType.IsList()) ? string.Empty : $"{prefix}.ToList()";
         }
 
-        if (destProperty.Type.IsEnumerable())
+        if (destType.IsListView())
         {
-            return srcProperty.Type.IsEnumerable() ? string.Empty : $"{prefix}.AsEnumerable()";
+            return isAssignable ? string.Empty : $"{prefix}.ToList()";
         }
-        
-        if (destProperty.Type.IsArray())
+
+        if (destType.IsEnumerable())
         {
-            return srcProperty.Type.IsArray() ? string.Empty : $"{prefix}.ToArray()";
+            return srcType.IsEnumerable() ? string.Empty : $"{prefix}.AsEnumerable()";
         }
-        
-        return string.Empty;
+
+        if (destType.IsArray())
+        {
+            return srcType.IsArray() ? string.Empty : $"{prefix}.ToArray()";
+        }
+
+        return isAssignable ? string.Empty : null;
     }
-    
-    private static string GetCastMethod(IPropertySymbol destProperty)
+
+    /// <summary>
+    /// What turns a sequence of mapped items into the destination, or null when nothing does.
+    /// </summary>
+    private static string? GetCastMethod(ITypeSymbol destType)
     {
-        if (destProperty.Type.IsCollection() || destProperty.Type.IsList())
+        if (destType.IsCollection() || destType.IsList() || destType.IsListView())
         {
             return ".ToList()";
         }
 
-        if (destProperty.Type.IsEnumerable())
+        if (destType.IsEnumerable())
         {
             return string.Empty;
         }
-        
-        if (destProperty.Type.IsArray())
-        {
-            return ".ToArray()";
-        }
-        
-        return string.Empty;
+
+        return destType.IsArray() ? ".ToArray()" : null;
     }
 }

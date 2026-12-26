@@ -14,6 +14,9 @@ public static class SymbolExtensions
 {
     private const int DocLines = 3;
 
+    private static readonly SymbolDisplayFormat ReferenceFormat = SymbolDisplayFormat.FullyQualifiedFormat
+        .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
     public static string? FullMetadataName(this ISymbol? symbol)
     {
         if (symbol == null)
@@ -23,7 +26,7 @@ public static class SymbolExtensions
 
         var prefix = FullNamespace(symbol);
 
-        if (prefix != "")
+        if (!string.IsNullOrEmpty(prefix))
         {
             return prefix + "." + symbol.MetadataName;
         }
@@ -90,7 +93,7 @@ public static class SymbolExtensions
             suffix = CollectTypeArguments(symbol.TypeArguments);
         }
 
-        if (prefix != "")
+        if (!string.IsNullOrEmpty(prefix))
         {
             return prefix + "." + symbol.Name + suffix + symbol.NullableToken();
         }
@@ -107,7 +110,7 @@ public static class SymbolExtensions
 
         var prefix = FullNamespace(symbol);
 
-        if (prefix != "")
+        if (!string.IsNullOrEmpty(prefix))
         {
             return prefix + "." + symbol.Name;
         }
@@ -293,6 +296,9 @@ public static class SymbolExtensions
     public static bool IsCollection(this ISymbol? type) => type.IsOriginalDefinitionFrom(typeof(ICollection<>));
     public static bool IsList(this ISymbol? type) => type.IsOriginalDefinitionFrom(typeof(List<>));
     public static bool IsHashSet(this ISymbol? type) => type.IsOriginalDefinitionFrom(typeof(HashSet<>));
+    public static bool IsListInterface(this ISymbol? type) => type.IsOriginalDefinitionFrom(typeof(IList<>));
+    public static bool IsReadOnlyList(this ISymbol? type) => type.IsOriginalDefinitionFrom(typeof(IReadOnlyList<>));
+    public static bool IsReadOnlyCollection(this ISymbol? type) => type.IsOriginalDefinitionFrom(typeof(IReadOnlyCollection<>));
 
     public static bool IsTypeOf(this ISymbol? type, Type typeOf)
     {
@@ -321,8 +327,42 @@ public static class SymbolExtensions
             return false;
         }
 
-        return type.IsArray() || type.IsEnumerable() || type.IsCollection() || type.IsList() || type.IsHashSet();
+        return type.IsArray() || type.IsEnumerable() || type.IsCollection() || type.IsList() || type.IsHashSet() ||
+               type.IsListView();
     }
+
+    /// <summary>
+    /// Whether the type is one of the list interfaces a <see cref="List{T}"/> is handed out as.
+    /// </summary>
+    public static bool IsListView(this ITypeSymbol? type)
+    {
+        return type.IsListInterface() || type.IsReadOnlyList() || type.IsReadOnlyCollection();
+    }
+
+    /// <summary>
+    /// Whether enumerating the type gives items of the given type.
+    /// </summary>
+    public static bool IsSequenceOf(this ITypeSymbol type, ITypeSymbol itemType)
+    {
+        return type.AllInterfaces.Concat(type is INamedTypeSymbol namedType ? [namedType] : [])
+            .Any(o => o.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+                      SymbolEqualityComparer.Default.Equals(o.TypeArguments[0], itemType));
+    }
+
+    /// <summary>
+    /// The <c>T</c> of a <c>T?</c> over a value type, or the type itself.
+    /// </summary>
+    public static ITypeSymbol WithoutNullable(this ITypeSymbol type)
+    {
+        return type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            ? nullable.TypeArguments[0]
+            : type;
+    }
+
+    /// <summary>
+    /// The type written so that it compiles in any file, whatever the file imports.
+    /// </summary>
+    public static string ToReference(this ITypeSymbol type) => type.ToDisplayString(ReferenceFormat);
 
     public static bool IsBoolean(this ITypeSymbol? type)
     {

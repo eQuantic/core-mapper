@@ -10,20 +10,21 @@ internal class StringToPrimitivePropertyStrategy : IPropertyMappingStrategy
 {
     public bool CanHandle(PropertyMappingContext context)
     {
-        return context.SourceProperty.Type.IsString() && 
-               !context.DestinationProperty.Type.IsString() && 
-               context.DestinationProperty.Type.IsValueType;
+        var destType = context.DestinationType.WithoutNullable();
+
+        // The types System.Convert has a method for
+        return context.SourceProperty.Type.IsString() &&
+               (destType.IsNumeric() || destType.IsBoolean() ||
+                destType.SpecialType is SpecialType.System_Char or SpecialType.System_DateTime);
     }
 
     public void GenerateMapping(PropertyMappingContext context, CodeWriter writer)
     {
-        var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-        var destTypeName = destProperty.Type.Name;
+        var destTypeName = context.DestinationType.Name;
         var isNullable = false;
 
         if (destTypeName == nameof(Nullable) &&
-            destProperty.Type is INamedTypeSymbol { TypeArguments.Length: > 0 } destType)
+            context.DestinationType is INamedTypeSymbol { TypeArguments.Length: > 0 } destType)
         {
             destTypeName = destType.TypeArguments.First().Name;
             isNullable = true;
@@ -42,31 +43,25 @@ internal class StringToPrimitivePropertyStrategy : IPropertyMappingStrategy
 
     private void GenerateDateTimeMapping(PropertyMappingContext context, CodeWriter writer, bool isNullable)
     {
-        var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-
         if (isNullable)
         {
-            writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = !string.IsNullOrEmpty({context.SourceVariableName}.{srcProperty.Name}) ? DateTime.Parse({context.SourceVariableName}.{srcProperty.Name}) : null;");
+            writer.AppendLine($"{context.Destination} = !string.IsNullOrEmpty({context.Source}) ? DateTime.Parse({context.Source}) : null;");
         }
         else
         {
-            writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = DateTime.Parse({context.SourceVariableName}.{srcProperty.Name});");
+            writer.AppendLine($"{context.Destination} = DateTime.Parse({context.Source});");
         }
     }
 
     private void GenerateDefaultConversionMapping(PropertyMappingContext context, CodeWriter writer, string destTypeName, bool isNullable)
     {
-        var srcProperty = context.SourceProperty;
-        var destProperty = context.DestinationProperty;
-
         if (isNullable)
         {
-            writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = !string.IsNullOrEmpty({context.SourceVariableName}.{srcProperty.Name}) ? Convert.To{destTypeName}({context.SourceVariableName}.{srcProperty.Name}) : null;");
+            writer.AppendLine($"{context.Destination} = !string.IsNullOrEmpty({context.Source}) ? Convert.To{destTypeName}({context.Source}) : null;");
         }
         else
         {
-            writer.AppendLine($"{context.DestinationVariableName}.{destProperty.Name} = Convert.To{destTypeName}({context.SourceVariableName}.{srcProperty.Name});");
+            writer.AppendLine($"{context.Destination} = Convert.To{destTypeName}({context.Source});");
         }
     }
 }
