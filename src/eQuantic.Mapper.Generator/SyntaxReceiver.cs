@@ -9,6 +9,8 @@ namespace eQuantic.Mapper.Generator;
 /// </summary>
 internal class SyntaxReceiver : ISyntaxContextReceiver
 {
+    private readonly HashSet<ISymbol> _mapperClasses = new(SymbolEqualityComparer.Default);
+
     /// <summary>
     /// Gets the log of processing messages.
     /// </summary>
@@ -63,6 +65,12 @@ internal class SyntaxReceiver : ISyntaxContextReceiver
             var verifyNullability = Argument("verifyNullability") is true;
             var omitConstructor = Argument("omitConstructor") is true;
             var location = generatedAttr.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? context.Node.GetLocation();
+
+            // A partial class is visited once for each of its declarations
+            if (!_mapperClasses.Add(anyClass))
+            {
+                return;
+            }
 
             Infos.Add(new MapperInfo(anyClass, source, destination, mapperContext, direction, verifyNullability, omitConstructor, location));
             return;
