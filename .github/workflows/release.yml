@@ -73,6 +73,7 @@ jobs:
       # conventional-changelog-conventionalcommits must stay on v8: v9+ targets a newer
       # conventional-changelog stack than semantic-release bundles — the analyzer still
       # works but release notes silently come out empty.
+      # --ignore-scripts: this job holds the nuget.org key, and no package here needs its install scripts.
       - name: Semantic release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -82,7 +83,7 @@ jobs:
           GIT_COMMITTER_NAME: eQuantic Release Bot
           GIT_COMMITTER_EMAIL: noreply@equantic.tech
         run: >
-          npx --yes
+          npx --yes --ignore-scripts
           -p semantic-release@25
           -p @semantic-release/changelog@6
           -p @semantic-release/exec@7

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 # The key is the one-hour key the workflow's Trusted Publishing login got from nuget.org.
-if [ -z "${NUGET_KEY:-}" ]; then
+if [[ -z "${NUGET_KEY:-}" ]]; then
   {
     echo "NUGET_KEY is empty, so releases are disarmed."
     echo "The workflow's 'Log in to nuget.org' step gave no key: check the Trusted Publishing"
