@@ -101,18 +101,25 @@ internal class MapperWriter(MapperInfo mapperInfo, bool asynchronous, Compilatio
 
         writer.AppendLine();
 
-        // Generate namespace, unless the mapper is in the global one, and class
+        // Generate the class where the mapper is declared: its namespace, unless it is the global one, and the
+        // types it is nested in
         var mapperNamespace = mapperInfo.MapperClass.FullNamespace();
-        if (string.IsNullOrEmpty(mapperNamespace))
+        var scopes = mapperInfo.MapperClass.ContainingTypes().Select(o => o.ToPartialDeclaration()).ToList();
+        if (!string.IsNullOrEmpty(mapperNamespace))
         {
-            GenerateClass(writer, className, descriptors);
+            scopes.Insert(0, $"namespace {mapperNamespace}");
         }
-        else
+
+        foreach (var scope in scopes)
         {
-            using (writer.BeginScope($"namespace {mapperNamespace}"))
-            {
-                GenerateClass(writer, className, descriptors);
-            }
+            writer.BeginScope(scope);
+        }
+
+        GenerateClass(writer, descriptors);
+
+        foreach (var _ in scopes)
+        {
+            writer.EndScope();
         }
 
         var result = writer.ToString();
@@ -120,13 +127,13 @@ internal class MapperWriter(MapperInfo mapperInfo, bool asynchronous, Compilatio
         return result.TrimEnd('\n', '\r');
     }
 
-    private void GenerateClass(CodeWriter writer, string className, List<MapperDescriptor> descriptors)
+    private void GenerateClass(CodeWriter writer, List<MapperDescriptor> descriptors)
     {
         // Generate class documentation and declaration
         var first = descriptors[0];
         writer.AppendXmlDocSummary($"Mapper implementation for converting {first.SourceClassName} to {first.DestinationClassName}");
         using (writer.BeginScope(
-                   $"public partial class {className} : {string.Join(", ", descriptors.Select(d => d.InterfaceName))}"))
+                   $"{mapperInfo.MapperClass.ToPartialDeclaration()} : {string.Join(", ", descriptors.Select(d => d.InterfaceName))}"))
         {
             foreach (var descriptor in descriptors)
             {
@@ -188,8 +195,18 @@ internal class MapperWriter(MapperInfo mapperInfo, bool asynchronous, Compilatio
             writer.AppendLine();
             
             writer.AppendXmlDocSummary("The mapper factory");
-            writer.AppendLine("protected readonly IMapperFactory? MapperFactory;");
-            
+            if (descriptor.OmitConstructor)
+            {
+                // The constructor is not generated, and the one the mapper has can leave the factory out
+                writer.AppendLine("#pragma warning disable CS0169, CS0649");
+            }
+
+            writer.AppendLine($"{(mapperInfo.MapperClass.IsSealed ? "private" : "protected")} readonly IMapperFactory? MapperFactory;");
+            if (descriptor.OmitConstructor)
+            {
+                writer.AppendLine("#pragma warning restore CS0169, CS0649");
+            }
+
             writer.AppendLine("#nullable disable");
             writer.AppendLine();
 
@@ -243,6 +260,7 @@ internal class MapperWriter(MapperInfo mapperInfo, bool asynchronous, Compilatio
         var cancellationArg = descriptor.IsAsync ? ", cancellationToken" : "";
         var awaitKeyword = descriptor.IsAsync ? "await " : "";
         var asyncKeyword = descriptor.IsAsync ? "async " : "";
+        var virtualKeyword = mapperInfo.MapperClass.IsSealed ? "" : "virtual ";
         var creation = descriptor.Plan.Creation;
 
         // First Map method
@@ -256,7 +274,7 @@ internal class MapperWriter(MapperInfo mapperInfo, bool asynchronous, Compilatio
 
         writer.AppendXmlDocReturns($"A new {descriptor.DestinationClassName} with mapped values");
         using (writer.BeginScope(
-                   $"public virtual {(creation == null ? "" : asyncKeyword)}{returnTypeName} Map{descriptor.AsyncPrefix}({descriptor.SourceClassName}? source{cancellationParam})"))
+                   $"public {virtualKeyword}{(creation == null ? "" : asyncKeyword)}{returnTypeName} Map{descriptor.AsyncPrefix}({descriptor.SourceClassName}? source{cancellationParam})"))
         {
             if (creation == null)
             {
@@ -292,7 +310,7 @@ internal class MapperWriter(MapperInfo mapperInfo, bool asynchronous, Compilatio
                 ? "The updated destination object, whose init-only members keep their values"
                 : "The updated destination object");
         using (writer.BeginScope(
-                   $"public virtual {asyncKeyword}{returnTypeName} Map{descriptor.AsyncPrefix}({descriptor.SourceClassName}? source, {descriptor.DestinationClassName}? destination{cancellationParam})"))
+                   $"public {virtualKeyword}{asyncKeyword}{returnTypeName} Map{descriptor.AsyncPrefix}({descriptor.SourceClassName}? source, {descriptor.DestinationClassName}? destination{cancellationParam})"))
         {
             GenerateNullSourceCheck(writer);
 

@@ -32,8 +32,8 @@ public static class ServiceCollectionExtensions
 
         var types = mapperOptions.GetAssemblies()
             .SelectMany(o => o.GetTypes())
-            .Where(o => o != typeof(MapperWrapper<,>) && o != typeof(MapperWrapper<,,>) &&
-                        o is { IsAbstract: false, IsInterface: false } &&
+            // A container cannot create a generic mapper without its types, and refuses to start with one
+            .Where(o => o is { IsAbstract: false, IsInterface: false, IsGenericTypeDefinition: false } &&
                         o.GetInterfaces().Any(i => i == typeof(IMapper)));
         foreach (var type in types)
         {

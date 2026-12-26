@@ -120,7 +120,7 @@ namespace MyCode
     /// <summary>
     /// Mapper implementation for converting ExampleA to ExampleB
     /// </summary>
-    public partial class ExampleMapper : IMapper<ExampleA, ExampleB>
+    partial class ExampleMapper : IMapper<ExampleA, ExampleB>
     {
         #nullable enable
         /// <summary>

@@ -40,6 +40,9 @@ internal sealed class GeneratedMapper
         Sources = result.GeneratedSources.IsDefault
             ? []
             : result.GeneratedSources.Select(o => o.SourceText.ToString()).ToArray();
+        FileNames = result.GeneratedSources.IsDefault
+            ? []
+            : result.GeneratedSources.Select(o => o.HintName).ToArray();
         Problems = compilation.GetDiagnostics()
             .Where(o => o.Severity is DiagnosticSeverity.Error ||
                         (o.Severity is DiagnosticSeverity.Warning && o.Location.SourceTree?.FilePath.EndsWith(".g.cs") == true))
@@ -55,6 +58,9 @@ internal sealed class GeneratedMapper
 
     /// <summary>The generated files.</summary>
     public IReadOnlyList<string> Sources { get; }
+
+    /// <summary>The names of the generated files.</summary>
+    public IReadOnlyList<string> FileNames { get; }
 
     /// <summary>Every compiler error, and every compiler warning inside a generated file.</summary>
     public IReadOnlyList<string> Problems { get; }

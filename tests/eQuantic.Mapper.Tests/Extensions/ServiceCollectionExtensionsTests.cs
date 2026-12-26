@@ -97,4 +97,28 @@ public class ServiceCollectionExtensionsTests
                 typeof(IMapper<InvoiceDto, Invoice, ExampleContext>)
             ]);
     }
+
+    [Test]
+    public void ServiceCollectionExtensions_AddMappers_register_mappers_that_are_not_public()
+    {
+        using var provider = new ServiceCollection().AddMappers().BuildServiceProvider();
+        var label = new Label { Text = "Ana" };
+
+        provider.GetRequiredService<IMapper<Label, InternalLabel>>().Map(label)!.Text.Should().Be("Ana");
+        provider.GetRequiredService<IMapper<Label, NestedLabel>>().Map(label)!.Text.Should().Be("Ana");
+    }
+
+    [Test]
+    public void ServiceCollectionExtensions_AddMappers_leave_generic_mappers_to_be_registered_with_their_types()
+    {
+        // Only who registers a generic mapper knows its types: a container cannot create one without them
+        var services = new ServiceCollection().AddMappers();
+        services.Should().NotContain(o => o.ServiceType == typeof(IMapper<Label, GenericLabel>));
+
+        services.AddTransient<IMapper<Label, GenericLabel>, GenericLabelMapper<int>>();
+        using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<IMapperFactory>().GetMapper<Label, GenericLabel>()
+            .Map(new Label { Text = "Ana" })!.Text.Should().Be("Ana0");
+    }
 }

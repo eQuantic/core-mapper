@@ -17,6 +17,10 @@ public static class SymbolExtensions
     private static readonly SymbolDisplayFormat ReferenceFormat = SymbolDisplayFormat.FullyQualifiedFormat
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
+    private static readonly SymbolDisplayFormat DeclarationFormat = new(
+        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+        miscellaneousOptions: SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
+
     public static string? FullMetadataName(this ISymbol? symbol)
     {
         if (symbol == null)
@@ -363,6 +367,32 @@ public static class SymbolExtensions
     /// The type written so that it compiles in any file, whatever the file imports.
     /// </summary>
     public static string ToReference(this ITypeSymbol type) => type.ToDisplayString(ReferenceFormat);
+
+    /// <summary>
+    /// The types that the type is nested in, starting from the outermost.
+    /// </summary>
+    public static IEnumerable<INamedTypeSymbol> ContainingTypes(this INamedTypeSymbol type)
+    {
+        return type.ContainingType is { } containingType ? containingType.ContainingTypes().Append(containingType) : [];
+    }
+
+    /// <summary>
+    /// The start of one more part of a partial type. The accessibility, the other modifiers and the constraints
+    /// are left out: the compiler takes them from the part that has them.
+    /// </summary>
+    public static string ToPartialDeclaration(this INamedTypeSymbol type)
+    {
+        var keyword = type switch
+        {
+            { TypeKind: TypeKind.Interface } => "interface",
+            { TypeKind: TypeKind.Struct, IsRecord: true } => "record struct",
+            { TypeKind: TypeKind.Struct } => "struct",
+            { IsRecord: true } => "record",
+            _ => "class"
+        };
+
+        return $"partial {keyword} {type.ToDisplayString(DeclarationFormat)}";
+    }
 
     public static bool IsBoolean(this ITypeSymbol? type)
     {
