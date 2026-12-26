@@ -59,14 +59,15 @@ internal sealed class GeneratedMapper
     /// <summary>Every compiler error, and every compiler warning inside a generated file.</summary>
     public IReadOnlyList<string> Problems { get; }
 
-    public static GeneratedMapper From(string source)
+    /// <summary>Runs the generator over a project made of these files.</summary>
+    public static GeneratedMapper From(params string[] files)
     {
         var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.CSharp12);
         var compilation = CSharpCompilation.Create(
             $"consumer_{Guid.NewGuid():N}",
             [
                 CSharpSyntaxTree.ParseText(Usings, parseOptions, "Usings.cs"),
-                CSharpSyntaxTree.ParseText(source, parseOptions, "Consumer.cs")
+                .. files.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, $"Consumer{index + 1}.cs"))
             ],
             References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
