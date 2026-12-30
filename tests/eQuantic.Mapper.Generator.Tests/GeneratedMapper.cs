@@ -60,9 +60,12 @@ internal sealed class GeneratedMapper
     public IReadOnlyList<string> Problems { get; }
 
     /// <summary>Runs the generator over a project made of these files.</summary>
-    public static GeneratedMapper From(params string[] files)
+    public static GeneratedMapper From(params string[] files) => From(LanguageVersion.CSharp12, files);
+
+    /// <summary>Runs the generator over a project made of these files, written in this version of C#.</summary>
+    public static GeneratedMapper From(LanguageVersion languageVersion, params string[] files)
     {
-        var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.CSharp12);
+        var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(languageVersion);
         var compilation = CSharpCompilation.Create(
             $"consumer_{Guid.NewGuid():N}",
             [

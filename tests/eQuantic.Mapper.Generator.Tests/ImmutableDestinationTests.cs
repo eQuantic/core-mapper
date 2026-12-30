@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis.CSharp;
+
 namespace eQuantic.Mapper.Generator.Tests;
 
 public class ImmutableDestinationTests
@@ -490,6 +492,35 @@ public class ImmutableDestinationTests
     public object? A_null_list_maps_to_what_the_destination_takes(string sourceType, string destinationType)
     {
         return RunLists(sourceType, destinationType, "null");
+    }
+
+    // The default of net6.0 is C# 10, which has no collection expressions
+    [TestCase("int[]")]
+    [TestCase("List<int>")]
+    [TestCase("HashSet<int>")]
+    [TestCase("IList<int>")]
+    [TestCase("ICollection<int>")]
+    [TestCase("IEnumerable<int>")]
+    [TestCase("IReadOnlyList<int>")]
+    [TestCase("IReadOnlyCollection<int>")]
+    public void A_record_starts_with_an_empty_list_in_an_older_CSharp_too(string type)
+    {
+        var generated = GeneratedMapper.From(LanguageVersion.CSharp10, $$"""
+            namespace Shop;
+
+            public class Source { public {{type}}? Values { get; set; } }
+            public record Destination({{type}} Values);
+
+            [Mapper(typeof(Source), typeof(Destination), true)]
+            public partial class ShopMapper : IMapper { }
+
+            public static class Scenario
+            {
+                public static object? Run() => new ShopMapper(null!).Map(new Source())!.Values.Count();
+            }
+            """);
+
+        Assert.That(generated.Run(), Is.Zero);
     }
 
     private static object? RunLists(string sourceType, string destinationType, string value)

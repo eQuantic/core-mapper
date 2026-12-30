@@ -468,12 +468,20 @@ internal class MapperWriter(MapperInfo mapperInfo, bool asynchronous, Compilatio
             return "string.Empty";
         }
 
-        if (type is IArrayTypeSymbol { Rank: 1 } || (type.IsAnyEnumerable() && !type.IsArray()))
+        // Not "[]": C# 12 brought it, and the default of net6.0 is C# 10
+        if (type.IsList() || type.IsHashSet())
         {
-            return "[]";
+            return $"new {type.ToReference()}()";
         }
 
-        return "default!";
+        if (type.IsCollection() || type.IsListInterface())
+        {
+            return $"new List<{type.GetFirstTypeArgument()!.ToReference()}>()";
+        }
+
+        return type is IArrayTypeSymbol { Rank: 1 } || type.IsEnumerable() || type.IsListView()
+            ? $"Array.Empty<{type.GetFirstTypeArgument()!.ToReference()}>()"
+            : "default!";
     }
 
     private static string EscapeIdentifier(string name) =>

@@ -46,7 +46,7 @@ internal class EnumPropertyStrategy : IPropertyMappingStrategy
         var srcProperty = context.SourceProperty;
         var srcPropertyType = srcProperty.Type.GetUnderlyingType() ?? srcProperty.Type;
         var destPropertyType = context.DestinationType.GetUnderlyingType() ?? context.DestinationType;
-        var destTypeName = destPropertyType.Name;
+        var destTypeName = GetCastName(destPropertyType);
 
         // Same type
         if (destPropertyType.TryFullName() == srcPropertyType.TryFullName())
@@ -109,9 +109,14 @@ internal class EnumPropertyStrategy : IPropertyMappingStrategy
 
     private void GenerateEnumToNumericMapping(PropertyMappingContext context, CodeWriter writer)
     {
-        var destTypeName = context.DestinationType.WithoutNullable().Name;
+        var destTypeName = GetCastName(context.DestinationType.WithoutNullable());
         writer.AppendLine($"{context.Destination} = ({destTypeName}){context.Source};");
     }
+
+    /// <summary>
+    /// The type as a cast names it. One declared inside another type needs that type in front.
+    /// </summary>
+    private static string GetCastName(ITypeSymbol type) => type.ContainingType == null ? type.Name : type.ToReference();
 
     private void GenerateStringToEnumMapping(PropertyMappingContext context, CodeWriter writer)
     {
