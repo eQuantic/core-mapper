@@ -3,7 +3,7 @@
 [![NuGet Version](https://img.shields.io/nuget/v/eQuantic.Mapper.svg)](https://www.nuget.org/packages/eQuantic.Mapper/)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/eQuantic.Mapper.svg)](https://www.nuget.org/packages/eQuantic.Mapper/)
 [![License](https://img.shields.io/github/license/eQuantic/core-mapper.svg)](https://github.com/eQuantic/core-mapper/blob/master/LICENSE)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/eQuantic/core-mapper/dotnetcore.yml?branch=master)](https://github.com/eQuantic/core-mapper/actions)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/eQuantic/core-mapper/release.yml?branch=master)](https://github.com/eQuantic/core-mapper/actions)
 
 > **Object mapping library for .NET with source generation and property aggregation.**
 
@@ -604,6 +604,8 @@ The generated mapper is made of plain assignments and uses no reflection. What c
 ## 🤝 Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
+
+Commits and PR titles follow `emoji type: description` (`✨ feat: …`, `🐛 fix: …`). The type decides the next version, which is published from `master` by itself: `fix` is a patch, `feat` a minor, and `feat!` a major.
 
 ## 📄 License
 

@@ -10,7 +10,7 @@ public class CodeWriterXmlDocTests
         var writer = new CodeWriter(0, IndentationType.Spaces);
         writer.AppendXmlDocParam("paramName", "Parameter description");
         
-        var result = writer.ToString();
+        var result = writer.ToString().ReplaceLineEndings("\n");
         
         Assert.That(result, Is.EqualTo("/// <param name=\"paramName\">Parameter description</param>\n"));
     }
@@ -21,7 +21,7 @@ public class CodeWriterXmlDocTests
         var writer = new CodeWriter(0, IndentationType.Spaces);
         writer.AppendXmlDocReturns("Return description");
         
-        var result = writer.ToString();
+        var result = writer.ToString().ReplaceLineEndings("\n");
         
         Assert.That(result, Is.EqualTo("/// <returns>Return description</returns>\n"));
     }
@@ -34,7 +34,7 @@ public class CodeWriterXmlDocTests
         writer.AppendXmlDocParam("param1", "First parameter");
         writer.AppendXmlDocReturns("Return value");
         
-        var result = writer.ToString();
+        var result = writer.ToString().ReplaceLineEndings("\n");
         var expected = "    /// <summary>\n    /// Method summary\n    /// </summary>\n    /// <param name=\"param1\">First parameter</param>\n    /// <returns>Return value</returns>\n";
         
         Assert.That(result, Is.EqualTo(expected));
@@ -46,7 +46,7 @@ public class CodeWriterXmlDocTests
         var writer = new CodeWriter(0, IndentationType.Spaces);
         writer.AppendXmlDocSummary("Short summary");
         
-        var result = writer.ToString();
+        var result = writer.ToString().ReplaceLineEndings("\n");
         var expected = "/// <summary>\n/// Short summary\n/// </summary>\n";
         
         Assert.That(result, Is.EqualTo(expected));
@@ -59,7 +59,7 @@ public class CodeWriterXmlDocTests
         var longSummary = "This is a very long summary that should be automatically wrapped across multiple lines when it exceeds the maximum line length limit";
         writer.AppendXmlDocSummary(longSummary, 50);
         
-        var result = writer.ToString();
+        var result = writer.ToString().ReplaceLineEndings("\n");
         var lines = result.Split('\n');
         
         // Should have summary opening, multiple content lines, and summary closing
@@ -92,7 +92,7 @@ public class CodeWriterXmlDocTests
         var longSummary = "This is another long summary that needs to be wrapped when considering indentation levels";
         writer.AppendXmlDocSummary(longSummary, 60);
         
-        var result = writer.ToString();
+        var result = writer.ToString().ReplaceLineEndings("\n");
         var lines = result.Split('\n');
         
         // Should start with proper indentation

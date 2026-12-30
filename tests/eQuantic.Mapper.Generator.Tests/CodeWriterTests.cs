@@ -23,7 +23,7 @@ public class CodeWriterTests
             }
         }
         
-        var result = writer.ToString();
+        var result = writer.ToString().ReplaceLineEndings("\n");
         
         // Assert
         var expected = "\tpublic class Test\n\t{\n\t\tpublic void Method()\n\t\t{\n\t\t\tConsole.WriteLine(\"Hello\");\n\t\t}\n\t}\n";
@@ -47,7 +47,7 @@ public class CodeWriterTests
             }
         }
         
-        var result = writer.ToString();
+        var result = writer.ToString().ReplaceLineEndings("\n");
         
         // Assert
         var expected = "    public class Test\n    {\n        public void Method()\n        {\n            Console.WriteLine(\"Hello\");\n        }\n    }\n";
@@ -63,7 +63,7 @@ public class CodeWriterTests
         // Act
         writer.AppendLine("Test");
         
-        var result = writer.ToString();
+        var result = writer.ToString().ReplaceLineEndings("\n");
         
         // Assert
         Assert.That(result, Is.EqualTo("Test\n"));

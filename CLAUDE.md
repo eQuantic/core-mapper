@@ -12,7 +12,7 @@ eQuantic.Mapper is a .NET library implementing the Mapper Pattern for object-to-
 # Build the solution
 dotnet build
 
-# Build in Release mode (creates NuGet packages automatically)
+# Build in Release mode
 dotnet build --configuration Release
 
 # Run all tests
@@ -21,8 +21,8 @@ dotnet test
 # Run tests with detailed output
 dotnet test --logger "console;verbosity=detailed"
 
-# Create NuGet packages
-dotnet pack
+# Create the NuGet packages in artifacts/packages, and check that their DLLs are inside
+bash .github/scripts/pack.sh
 ```
 
 ## Architecture
@@ -40,12 +40,19 @@ dotnet pack
 - `IMapperFactory` - Factory for retrieving mapper instances
 
 ### Code Generation
-The generator uses T4 templates located in `src/eQuantic.Mapper.Generator/Templates/`:
-- `PropertyDefaultTemplate` - Standard property mapping
-- `PropertyEnumTemplate` - Enum conversions
-- `PropertyEnumerableTemplate` - Collection mapping
-- `PropertyObjectTemplate` - Nested object mapping
-- `PropertyStringToPrimitiveTemplate` - String to primitive conversions
+`MapperGenerator` finds the classes with `[Mapper]` through `SyntaxReceiver` and writes the other part
+of each. There are no templates: the code is written by C# classes in `src/eQuantic.Mapper.Generator/`:
+- `MapperWriter` - The whole mapper: class, constructors, events, `Map` methods, both directions
+- `DestinationPlan` - How the destination is created: constructor parameters, `init` and `required` members
+- `CodeWriter` - Indentation, blocks and XML docs
+- `MapperDiagnostics` - The `EQMAP` warnings for what cannot be mapped. A new one also goes in
+  `AnalyzerReleases.Unshipped.md`
+- `Strategies/` - The code of one property. `PropertyStrategyFactory` takes the first that can handle it:
+  - `StringToPrimitivePropertyStrategy` - String to primitive conversions
+  - `EnumPropertyStrategy` - Enum conversions
+  - `EnumerablePropertyStrategy` - Collection mapping
+  - `ObjectPropertyStrategy` - Nested object mapping
+  - `DefaultPropertyStrategy` - Everything else
 
 ### Important Attributes
 - `[Mapper(typeof(Source), typeof(Dest))]` - Marks partial classes for code generation
@@ -60,23 +67,42 @@ Use `services.AddMappers()` to automatically register all mapper implementations
 ### When modifying mappers:
 1. Check if it's an auto-generated mapper (has `[Mapper]` attribute)
 2. For generated mappers, customization should use `OnBeforeMap`/`OnAfterMap` events
-3. When modifying templates, test with the sample project
+3. When modifying the generator, test with the sample project
 
 ### When adding new features:
-1. Target frameworks: netstandard2.0, net6.0, net7.0, net8.0
+1. Target frameworks of the core library: netstandard2.0, net6.0, net8.0, net10.0. Tests and sample: net10.0
 2. Nullable reference types are enabled - handle nulls appropriately
 3. The generator must target netstandard2.0 for broad compatibility
 
 ### Testing changes:
 1. Run unit tests with `dotnet test`
 2. Test the generator by building the sample project
-3. Verify generated code in `obj/Debug/netX.0/generated/` directories
+3. Verify the generated code of the sample in `src/eQuantic.Mapper.Sample/obj/Generated/`
 
 ## CI/CD
-GitHub Actions automatically:
-- Builds on push (uses .NET 9.0.x SDK)
-- Publishes NuGet packages to nuget.org
-- Runs on Windows (required for consistent builds)
+- `.github/workflows/ci.yml` runs on every push outside `master` and on pull requests: builds and tests
+  on Linux and Windows, then packs with the script the release uses.
+- `.github/workflows/release.yml` runs on `master` only: the same tests, then `semantic-release`. It
+  computes the version, updates `CHANGELOG.md` and `src/Directory.Build.props`, packs, pushes to
+  nuget.org, and creates the `v{version}` tag and the GitHub release.
+
+The version is never changed by hand. The commits that reach `master` decide it, by their title in the
+format `emoji type: description`. A squash merge takes the PR title, or the commit's when there is only
+one:
+
+| Commit type | Next version |
+|---|---|
+| `fix:`, `perf:` | patch |
+| `feat:` | minor |
+| `feat!:`, or a `BREAKING CHANGE:` paragraph | major |
+| `docs:`, `chore:`, `refactor:`, `test:`, `ci:` | no release |
+
+Publishing is nuget.org's Trusted Publishing: there is no stored key. The policy there names the owner
+`eQuantic`, the repository `core-mapper`, the workflow `release.yml` and the environment `nuget`, so
+renaming any of them stops the release at the login step.
+
+Never set `GeneratePackageOnBuild` in the packages: it makes `dotnet pack` skip the build, and the
+generator's package then comes out without its DLL and with no error.
 
 ## Specs (OpenSpec)
 
