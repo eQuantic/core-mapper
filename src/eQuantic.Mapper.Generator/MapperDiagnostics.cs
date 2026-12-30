@@ -34,6 +34,14 @@ internal static class MapperDiagnostics
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor UnusableCondition = new(
+        "EQMAP004",
+        "[MapWhen] has a condition that cannot be checked",
+        "'{0}' is not mapped from '{1}': its [MapWhen] {2}. Correct it, or silence this warning where leaving the property out is intended.",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     /// <summary>
     /// The two properties have types that no strategy converts.
     /// </summary>
@@ -65,6 +73,13 @@ internal static class MapperDiagnostics
     public static Diagnostic CannotFill(Location location, INamedTypeSymbol source, INamedTypeSymbol destination,
         string destinationName) =>
         Diagnostic.Create(NoSource, location, destinationName, destination.Name, source.Name);
+
+    /// <summary>
+    /// A <c>[MapWhen]</c> has a condition the mapper cannot check, for the reason the problem gives.
+    /// </summary>
+    public static Diagnostic CannotCheck(Location location, INamedTypeSymbol source, INamedTypeSymbol destination,
+        string destinationName, string problem) =>
+        Diagnostic.Create(UnusableCondition, location, $"{destination.Name}.{destinationName}", source.Name, problem);
 
     /// <summary>
     /// Where an attribute is, when it is written in the project being compiled.

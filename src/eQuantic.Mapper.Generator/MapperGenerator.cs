@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
+using eQuantic.Mapper.Generator.Extensions;
 
 namespace eQuantic.Mapper.Generator;
 
@@ -32,9 +33,11 @@ public sealed class MapperGenerator : ISourceGenerator
         }
 
         var reported = new HashSet<(Location, string)>();
+        // The compiler ignores the case when it compares the names of the generated files
+        var fileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var mapperInfo in receiver.Infos)
         {
-            WriteMapper(mapperInfo, context, reported);
+            WriteMapper(mapperInfo, context, reported, fileNames);
         }
     }
     
@@ -44,12 +47,12 @@ public sealed class MapperGenerator : ISourceGenerator
     /// <param name="mapperInfo">The mapper information.</param>
     /// <param name="context">The generator execution context.</param>
     /// <param name="reported">What was already reported: two mappers can share a destination, and its problems.</param>
+    /// <param name="fileNames">The names of the files generated so far.</param>
     private static void WriteMapper(MapperInfo mapperInfo, GeneratorExecutionContext context,
-        HashSet<(Location, string)> reported)
+        HashSet<(Location, string)> reported, HashSet<string> fileNames)
     {
         var asynchronous = mapperInfo.IsAsyncMode();
-        var className = mapperInfo.MapperClass.Name;
-        var fileName = $"{className}.g.cs";
+        var fileName = GetFileName(mapperInfo.MapperClass, fileNames);
         var mapperWriter = new MapperWriter(mapperInfo, asynchronous, context.Compilation);
         
         context.AddSource(fileName, SourceText.From(mapperWriter.GenerateMapper(), new UTF8Encoding(false)));
@@ -58,5 +61,25 @@ public sealed class MapperGenerator : ISourceGenerator
         {
             context.ReportDiagnostic(diagnostic);
         }
+    }
+
+    /// <summary>
+    /// Gets a file name that no other mapper has: a repeated one throws, and then no mapper at all is generated.
+    /// </summary>
+    /// <param name="mapperClass">The mapper class.</param>
+    /// <param name="fileNames">The names of the files generated so far, which the new one is added to.</param>
+    private static string GetFileName(INamedTypeSymbol mapperClass, HashSet<string> fileNames)
+    {
+        var mapperNamespace = mapperClass.FullNamespace();
+        var name = string.IsNullOrEmpty(mapperNamespace) ? mapperClass.Name : $"{mapperNamespace}.{mapperClass.Name}";
+        var fileName = $"{name}.g.cs";
+
+        // The namespace is not always enough, e.g. for two names that differ only by case
+        for (var number = 2; !fileNames.Add(fileName); number++)
+        {
+            fileName = $"{name}.{number}.g.cs";
+        }
+
+        return fileName;
     }
 }

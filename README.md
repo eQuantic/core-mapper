@@ -474,7 +474,9 @@ public partial class ConditionalUserMapper : IMapper
 
 The expression is copied into the generated mapper and runs each time an object is mapped. One that is not valid C# is a compilation error.
 
-> ⚠️ A condition that cannot be used is dropped, and **the property is then always mapped**. This happens to a property name the source does not have, and to a `Context` expression on a mapper declared without a context type. Don't let `[MapWhen]` alone guard sensitive data on a destination that more than one mapper fills.
+The property named by a condition only has to be readable: it can have no setter, or be marked with `[NotMapped]`.
+
+> ⚠️ When a mapper cannot check the condition, **the property is not mapped** and the build warns with `EQMAP004`. This happens to a property name the source does not have, to a `Context` expression on a mapper declared without a context type, and to an empty condition. A destination that more than one mapper fills needs a condition that each of them can check. Where leaving the property out is intended, put `#pragma warning disable EQMAP004` around the `[MapWhen]`.
 
 ### Immutable Destinations
 
@@ -526,6 +528,7 @@ Between any other pair, such as `int` to `string` or `decimal` to `double`, the 
 | `EQMAP001` | Source and destination have a property to match, but the generator has no conversion between the types. The property is not mapped         |
 | `EQMAP002` | A `[MapFrom]` names a property the source does not have                                                                                    |
 | `EQMAP003` | The destination cannot be created without a value (a constructor parameter or a `required` member) that the source lacks. It gets a default |
+| `EQMAP004` | A `[MapWhen]` has a condition the mapper cannot check. The property is not mapped                                                          |
 
 Mark the property with `[NotMapped]` when leaving it out is intended. To change the severity for a whole project, use `.editorconfig`:
 

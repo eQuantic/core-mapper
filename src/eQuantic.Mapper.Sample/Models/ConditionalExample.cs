@@ -25,7 +25,9 @@ public class UserContext
     public string UserRole { get; set; } = "User";
 }
 
-// Destination model with conditional mappings
+// Destination model with conditional mappings. ConditionalUserMapper has no context, so it leaves out what the
+// context decides: that is what it is there to show, and not something for the build to warn about.
+#pragma warning disable EQMAP004
 public class UserDestination
 {
     public string FirstName { get; set; } = string.Empty;
@@ -62,3 +64,4 @@ public class UserDestination
     [MapWhen("Context?.ShowContactInfo == true", true)]
     public string? FullName { get; set; }
 }
+#pragma warning restore EQMAP004
